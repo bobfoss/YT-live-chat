@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
-from yt_live_chat.database import database_status
+from yt_live_chat.database import database_status, record_replay_observation
 from yt_live_chat.plugin import create_plugin
 
 from tests.fixtures import CHAT_JSONL
@@ -323,6 +325,89 @@ class PluginTests(unittest.TestCase):
                 payload["videos"]["abcdefghijk"]["replay_status"],
                 "not_available",
             )
+
+
+class ReplayRetryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.plugin = create_plugin()
+        self.plugin.start(FakeContext(self.root, self.root / "config.json"))
+        self.now = datetime(2026, 11, 19, 18, tzinfo=timezone.utc)
+        clock = patch("yt_live_chat.plugin.datetime", wraps=datetime).start()
+        self.addCleanup(patch.stopall)
+        clock.now.return_value = self.now
+        self.video = {
+            "video_id": "ydi7ZBawzLs", "video_type": "livestream",
+            "broadcast_status": "ended", "broadcast_ended_at": "2026-11-18T17:39:21Z",
+        }
+        self.context = FakePlanningContext([self.video])
+
+    def observe(self, status="not_available", *, hours_ago=24) -> None:
+        checked = (self.now - timedelta(hours=hours_ago)).isoformat()
+        with patch("yt_live_chat.database.utc_now", return_value=checked):
+            record_replay_observation(self.root / "yt_live_chat.sqlite3", "ydi7ZBawzLs", status)
+
+    def plan(self, **params):
+        return self.plugin.plan_worker("replay", self.context, params)
+
+    def test_early_absence_retries_then_new_observation_restores_cooldown(self) -> None:
+        self.observe()
+        tasks = self.plan(hook="video_scan")
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(self.plan(hook="video_scan"), tasks)
+        self.assertEqual(tasks[0]["task_id"], "ydi7ZBawzLs")
+        with patch("yt_live_chat.database.utc_now", return_value=self.now.isoformat()):
+            self.plugin.run_worker("replay", tasks[0], FakeRuntime(available=False))
+        self.assertEqual(self.plan(hook="video_scan"), [])
+        self.assertEqual(self.plan(hook="video_scan"), [])
+        self.observe(hours_ago=5.99)
+        self.assertEqual(self.plan(), [])
+        self.observe(hours_ago=6.01)
+        self.assertEqual(len(self.plan()), 1)
+
+    def test_old_unknown_or_invalid_end_keeps_long_backoff(self) -> None:
+        self.observe()
+        for ended in (None, "", "bad", "2026-11-18", "2026-11-18T17:00:00",
+                      "2026-11-20T18:00:00Z", "2026-11-16T17:59:59Z"):
+            with self.subTest(ended=ended):
+                self.video["broadcast_ended_at"] = ended
+                self.assertEqual(self.plan(), [])
+        self.observe(hours_ago=169)
+        self.assertEqual(len(self.plan()), 1)
+
+    def test_early_window_expires_and_other_failures_keep_normal_backoff(self) -> None:
+        self.observe()
+        self.video["broadcast_ended_at"] = (self.now - timedelta(hours=72)).isoformat()
+        self.assertEqual(len(self.plan()), 1)
+        self.video["broadcast_ended_at"] = (self.now - timedelta(hours=73)).isoformat()
+        self.assertEqual(self.plan(), [])
+        self.video["broadcast_ended_at"] = (self.now - timedelta(hours=25)).isoformat()
+        for status in ("failed", "unavailable"):
+            with self.subTest(status=status):
+                self.observe(status)
+                self.assertEqual(self.plan(), [])
+
+    def test_explicit_retry_bypasses_negative_but_scan_hooks_do_not(self) -> None:
+        for status in ("not_available", "failed", "unavailable"):
+            with self.subTest(status=status):
+                self.observe(status, hours_ago=0)
+                self.assertEqual(self.plan(manual=False), [])
+                self.assertEqual(self.plan(manual=True, hook="video_scan"), [])
+                self.assertEqual(len(self.plan(manual=True, video_id="ydi7ZBawzLs")), 1)
+                self.assertEqual(self.plan(manual=True, video_id="abcdefghijk"), [])
+
+    def test_retry_can_capture_and_never_replans_captured_chat(self) -> None:
+        self.observe()
+        task = self.plan()[0]
+        self.plugin.run_worker("replay", task, FakeRuntime())
+        self.assertEqual(self.plan(), [])
+        self.assertEqual(self.plan(manual=True), [])
+        self.plugin.run_worker("replay", task, FakeRuntime())
+        status = database_status(self.root / "yt_live_chat.sqlite3")
+        self.assertEqual(status["replayCaptureCount"], 1)
+        self.assertEqual(status["messageCount"], 2)
 
 
 if __name__ == "__main__":

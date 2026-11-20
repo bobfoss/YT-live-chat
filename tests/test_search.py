@@ -69,6 +69,20 @@ class SearchTests(unittest.TestCase):
                 self.assertEqual(self.plugin.search_result_descriptors(query), [])
                 self.assertEqual(self.collection(q=query)["total"], 0)
 
+    def test_detail_messages_ignore_collection_author_filters_and_identity(self):
+        self.plugin._account_identity = Mock(side_effect=RuntimeError("offline"))
+        for own, others in (("1", "0"), ("0", "1"), ("0", "0")):
+            params = {"own": [own], "others": [others]}
+            code, page = self.plugin.handle_api("GET", "videos/abcdefghijk/messages", params)
+            self.assertEqual(code, 200)
+            self.assertEqual(page["total"], 2)
+            code, page = self.plugin.handle_api(
+                "GET", "videos/abcdefghijk/messages/search", dict(params, q=["heart"]),
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(page["total"], 1)
+        self.plugin._account_identity.assert_not_called()
+
     def test_descriptors_group_current_chat_with_broadcast_dates_and_no_likes(self):
         rows = self.plugin.search_result_descriptors("morn")
         self.assertEqual(len(rows), 2)

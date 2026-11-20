@@ -64,6 +64,16 @@ def _checked_recently(value: Any, cutoff: datetime) -> bool:
     return checked_at >= cutoff
 
 
+def _recent_broadcast_end(value: Any, now: datetime) -> bool:
+    try:
+        ended_at = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+        if ended_at.tzinfo is None:
+            return False
+    except ValueError:
+        return False
+    return timedelta(0) <= now - ended_at <= timedelta(hours=72)
+
+
 def _unavailable_error(message: str) -> bool:
     lowered = message.casefold()
     return any(
@@ -146,7 +156,7 @@ class YTLiveChatPlugin:
                 "name": "Download recorded live chat",
                 "description": (
                     "Queue recorded live-chat downloads for ended livestreams "
-                    "whose chat availability has not yet been observed."
+                    "without a capture, retrying prior negative observations."
                 ),
                 "service": "youtube",
                 "maxInFlight": max_in_flight,
@@ -183,7 +193,9 @@ class YTLiveChatPlugin:
             )
         except (TypeError, ValueError):
             retry_days = 7
-        cutoff = datetime.now(timezone.utc) - timedelta(days=retry_days)
+        now = datetime.now(timezone.utc)
+        normal_retry = timedelta(days=retry_days)
+        explicit_retry = params.get("manual") is True and not params.get("hook")
         states = replay_states(self._database_path)
         tasks: list[dict[str, Any]] = []
         for video in context.library_videos():
@@ -198,9 +210,14 @@ class YTLiveChatPlugin:
             replay_status = str(state.get("replay_status") or "")
             if replay_status == "captured":
                 continue
-            if replay_status and _checked_recently(
+            retry_after = normal_retry
+            if replay_status == "not_available" and _recent_broadcast_end(
+                video.get("broadcast_ended_at"), now,
+            ):
+                retry_after = min(normal_retry, timedelta(hours=6))
+            if not explicit_retry and replay_status and _checked_recently(
                 state.get("replay_checked_at"),
-                cutoff,
+                now - retry_after,
             ):
                 continue
             tasks.append(

@@ -101,5 +101,17 @@ the plugin status, a **Download recorded live chats** action, queue/run state,
 and capture statistics. Successful metadata scans enqueue a separate YTLC task
 only when `video_type='livestream'` and `broadcast_status='ended'`.
 
+YouTube can publish recorded chat after the broadcast ends. An observed
+`not_available` result becomes eligible again after six hours during the first
+72 hours after a known end, on the next metadata scan or replay planning pass.
+Older broadcasts and other failures use `replay_retry_days` (default seven
+days); a shorter configured interval remains respected. There is no separate
+retry timer or broad automatic rescan. **Download recorded live chats** explicitly
+retries negative results regardless of age; it still skips captured videos.
+To limit an explicit retry to one video, POST to
+`/api/admin/plugins/live_chat/processes/replay/enqueue?video_id=VIDEO_ID`.
+This Admin endpoint reads query parameters, not a JSON body, and starts the
+common queue. Manual metadata scans retain automatic replay pacing.
+
 See [docs/design.md](docs/design.md) for the agreed host boundary and future
 worker shape.

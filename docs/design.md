@@ -71,8 +71,19 @@ The recorded-chat planner accepts only `video_type='livestream'` with
 `broadcast_status='ended'`. It subscribes to `video_scan`, and its Advanced
 bulk action plans eligible existing rows. Its internal states are `captured`,
 `not_available`, `unavailable`, and `failed`, each with an observation time.
-Recent negative observations are not immediately retried; none are inferred
-from broadcast state.
+For `not_available` only, a known broadcast end within the last 72 hours
+shortens the usual `replay_retry_days` backoff (default seven days) to at most
+six hours. Each new observation restarts that interval; after the window,
+the normal backoff applies. Missing, naive, invalid, or future end dates do
+not qualify. `failed` and `unavailable` retain the normal backoff.
+
+A direct manual replay request bypasses negative-observation backoff, while
+all metadata-scan hooks (including manual scans) obey it. Captured targets
+are skipped in both cases. Planning itself does no acquisition or observation
+write: hooks and the bulk action are opportunities to retry, not a new timer.
+Stable video task IDs let the host deduplicate queued/running work. The worker
+records the next observation so repeated automatic planning cannot hot-loop.
+No chat availability is inferred from broadcast state.
 
 yt-dlp output is validated as JSONL before it is atomically moved to a
 content-addressed `.jsonl` artifact. YTLC stores immutable capture revisions
