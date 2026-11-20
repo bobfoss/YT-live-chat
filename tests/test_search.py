@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from yt_live_chat.database import initialize_database, record_replay_observation, store_replay_capture
+from yt_live_chat.database import connect, initialize_database, record_replay_observation, store_replay_capture
 from yt_live_chat.jsonl import parse_chat_jsonl
 from yt_live_chat.plugin import create_plugin
 from tests.fixtures import CHAT_JSONL
@@ -217,6 +217,85 @@ class SearchTests(unittest.TestCase):
         self.assertNotIn("search_error", blank)
         self.assertEqual(len(blank["video_ids"]), 2)
         self.plugin._account_identity.assert_not_called()
+
+    def own_counts(self, **params):
+        return self.plugin.handle_api("GET", "own-message-counts", {"id": ["abcdefghijk"], **params})
+
+    def own_page(self, current_capture, **params):
+        return self.plugin.handle_api("GET", "videos/abcdefghijk/messages/own", {
+            "capture_id": [str(current_capture)], "channel_id": ["UCauthor1"], **params,
+        })
+
+    def test_own_counts_and_full_messages_are_independent_of_query_and_filters(self):
+        self.plugin._account_identity = Mock(return_value={"channel_id": "UCauthor1"})
+        long_message = "a long message " * 50
+        self.capture("abcdefghijk", long_message, "2026-06-01")
+        for own, others in (("1", "1"), ("1", "0"), ("0", "1"), ("0", "0")):
+            code, counts = self.own_counts(own=[own], others=[others], q=["unmatched"])
+            self.assertEqual(code, 200)
+            self.assertEqual(list(counts["videos"]), ["abcdefghijk"])
+            own_info = counts["videos"]["abcdefghijk"]
+            self.assertEqual(own_info["ownMessageCount"], 1)
+            code, page = self.own_page(own_info["captureId"], q=["unmatched"])
+            self.assertEqual(code, 200)
+            self.assertEqual(page["total"], 1)
+            self.assertEqual(page["messages"][0]["messageText"], long_message)
+            self.assertEqual(page["messages"][0]["offsetMs"], 20485)
+        self.plugin._account_identity.return_value = {"channel_id": "UCabsent"}
+        self.assertEqual(self.own_counts()[1]["videos"]["abcdefghijk"]["ownMessageCount"], 0)
+
+    def test_own_pages_cover_all_messages_once_and_reject_stale_capture_or_account(self):
+        self.plugin._account_identity = Mock(return_value={"channel_id": "UCauthor1"})
+        capture_id = self.own_counts()[1]["videos"]["abcdefghijk"]["captureId"]
+        # Add more than one page, plus an unknown author and an own system action.
+        conn = connect(self.database)
+        try:
+            conn.executemany("""
+                INSERT INTO chat_actions(capture_id, sequence, action_type, renderer_type,
+                    author_channel_id, message_text, is_message, payload_json)
+                VALUES (?, ?, 'add', 'text', ?, 'extra', ?, '{}')
+            """, [(capture_id, i, "UCauthor1", 1) for i in range(10, 215)]
+                             + [(capture_id, 215, "", 1), (capture_id, 216, "UCauthor1", 0)])
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual(self.own_counts()[1]["videos"]["abcdefghijk"]["ownMessageCount"], 206)
+        sequences = []
+        for offset, expected in ((0, 100), (100, 100), (200, 6), (300, 0)):
+            code, page = self.own_page(capture_id, offset=[str(offset)])
+            self.assertEqual(code, 200)
+            self.assertEqual(page["total"], 206)
+            self.assertEqual(len(page["messages"]), expected)
+            sequences += [message["sequence"] for message in page["messages"]]
+        self.assertEqual(len(set(sequences)), 206)
+        self.assertEqual(sequences, sorted(sequences))
+        self.plugin._account_identity.return_value = {"channel_id": "UCauthor2"}
+        self.assertEqual(self.own_page(capture_id)[0], 409)
+        self.plugin._account_identity.return_value = {"channel_id": "UCauthor1"}
+        self.capture("abcdefghijk", "replacement", "2026-06-01")
+        self.assertEqual(self.own_page(capture_id)[0], 409)
+        self.assertEqual(self.own_counts()[1]["videos"]["abcdefghijk"]["ownMessageCount"], 1)
+        record_replay_observation(self.database, "abcdefghijk", "unavailable")
+        self.assertEqual(self.own_counts()[1]["videos"], {})
+
+    def test_optional_own_enrichment_failure_recovers_without_breaking_local_search(self):
+        identity = self.plugin._account_identity = Mock(side_effect=RuntimeError("private transport detail"))
+        code, failure = self.own_counts()
+        self.assertEqual(code, 503)
+        self.assertNotIn("private transport detail", failure["error"])
+        self.assertNotIn("videos", failure)
+        self.assertEqual(self.own_page(1)[0], 503)
+        identity.reset_mock()
+        self.assertEqual(self.collection(q="morn")["total"], 2)
+        self.assertEqual(len(self.plugin.search_result_descriptors("morn")), 2)
+        identity.assert_not_called()
+        identity.side_effect = None
+        identity.return_value = {"channel_id": "UCauthor1"}
+        self.assertEqual(self.own_counts()[0], 200)
+        for params in ({"id": []}, {"id": ["invalid"]}, {"id": [f"{i:011}" for i in range(501)]}):
+            self.assertEqual(self.own_counts(**params)[0], 400)
+        for params in ({"limit": ["501"]}, {"offset": ["-1"]}, {"capture_id": ["bad"]}, {"channel_id": [""]}):
+            self.assertEqual(self.own_page(1, **params)[0], 400)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,60 @@ from .database import _fts_query, connect
 ALL_AUTHORS = (True, True, "")
 
 
+def own_message_counts(db: Path, video_ids: list[str], channel_id: str) -> dict[str, Any]:
+    """Count the verified account's messages in requested current captures only."""
+    conn = connect(db, read_only=True)
+    try:
+        placeholders = ",".join("?" for _ in video_ids)
+        return {
+            row["video_id"]: {
+                "captureId": row["capture_id"], "channelId": channel_id,
+                "ownMessageCount": row["own_count"],
+            }
+            for row in conn.execute(f"""
+                SELECT t.video_id, t.latest_capture_id AS capture_id,
+                       (SELECT COUNT(*) FROM chat_actions a
+                        WHERE a.capture_id = t.latest_capture_id AND a.is_message = 1
+                          AND a.author_channel_id <> '' AND a.author_channel_id = ?) AS own_count
+                FROM chat_targets t
+                WHERE t.replay_status = 'captured' AND t.latest_capture_id IS NOT NULL
+                  AND t.video_id IN ({placeholders})
+            """, (channel_id, *video_ids))
+        }
+    finally:
+        conn.close()
+
+
+def own_messages(
+    db: Path, video_id: str, channel_id: str, capture_id: int, limit: int, offset: int,
+) -> dict[str, Any]:
+    """Read full own-message text, rejecting a revision change between pages."""
+    conn = connect(db, read_only=True)
+    try:
+        conn.execute("BEGIN")
+        current = conn.execute("""
+            SELECT latest_capture_id FROM chat_targets
+            WHERE video_id = ? AND replay_status = 'captured'
+        """, (video_id,)).fetchone()
+        if current is None or current[0] != capture_id:
+            raise RuntimeError("This chat capture changed. Refresh the page before showing own messages.")
+        condition = "capture_id = ? AND is_message = 1 AND author_channel_id <> '' AND author_channel_id = ?"
+        params = (capture_id, channel_id)
+        total = conn.execute(f"SELECT COUNT(*) FROM chat_actions WHERE {condition}", params).fetchone()[0]
+        messages = [dict(row) for row in conn.execute(f"""
+            SELECT sequence, video_offset_ms AS offsetMs, author_channel_id AS authorChannelId,
+                   author_name AS authorName, message_text AS messageText
+            FROM chat_actions INDEXED BY idx_chat_actions_author_channel
+            WHERE {condition} ORDER BY sequence LIMIT ? OFFSET ?
+        """, (*params, limit, offset))]
+        return {
+            "videoId": video_id, "captureId": capture_id, "channelId": channel_id,
+            "total": total, "limit": limit, "offset": offset, "messages": messages,
+        }
+    finally:
+        conn.close()
+
+
 def _author_condition(authors: tuple[bool, bool, str]) -> tuple[str, tuple[str, ...]]:
     own, others, channel_id = authors
     if own and others:

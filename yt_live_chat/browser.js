@@ -423,6 +423,12 @@
     : [];
 
   async function prepareSearchResults(items, host) {
+    // Optional account enrichment must not hold up otherwise-local search results.
+    for (let start = 0; start < items.length; start += 500) {
+      const batch = items.slice(start, start + 500);
+      const counts = requestOwnCounts(batch.map(item => item.video_id), host);
+      for (const item of batch) item.ownCounts = counts;
+    }
     const [videos, authors] = await Promise.all([
       host.libraryVideos([...new Set(items.map(item => item.video_id))]),
       resolveAuthorChannels(items.flatMap(item => item.messages || []), host),
@@ -434,6 +440,120 @@
       item.channelName = video?.metadata_channel_name || '';
       item.authorChannels = authors;
     }
+  }
+
+  async function requestOwnCounts(videoIds, host) {
+    try {
+      return await host.requestJson('own-message-counts', { id: [...new Set(videoIds)] });
+    } catch (error) {
+      return { error: error.message || 'Own messages are unavailable. Retry to verify the YouTube account.' };
+    }
+  }
+
+  function ownMessageControls(item, host, body, summary, preview, excerptLabel) {
+    const controls = document.createElement('div');
+    controls.className = 'ytlc-own-controls';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'ytlc-chat-toggle';
+    toggle.textContent = 'Show all';
+    toggle.hidden = true;
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', 'Show all own messages');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'ytlc-chat-toggle';
+    retry.textContent = 'Retry own messages';
+    retry.hidden = true;
+    const status = document.createElement('span');
+    status.className = 'details';
+    status.setAttribute('role', 'status');
+    const messages = document.createElement('div');
+    messages.className = 'ytlc-own-messages ytlc-search-preview';
+    messages.id = `ytlc-own-messages-${item.video_id}`;
+    messages.setAttribute('aria-label', 'All own messages');
+    messages.setAttribute('tabindex', '0');
+    toggle.setAttribute('aria-controls', messages.id);
+    messages.hidden = true;
+    controls.append(toggle, retry, status);
+    body.append(controls, messages);
+    let expanded = false;
+    let generation = 0;
+    function countLabel(value) {
+      summary.textContent = [formatCount(item.message_count, 'message'), value,
+        formatCount(item.author_count, 'author')].join(' · ');
+    }
+    function setSummary(payload) {
+      if (payload.error) throw new Error(payload.error);
+      const own = payload.videos?.[item.video_id];
+      if (!own || own.captureId !== item.capture_id) {
+        throw new Error('This chat capture changed. Refresh the page before showing own messages.');
+      }
+      countLabel(formatCount(own.ownMessageCount, 'own message'));
+      toggle.hidden = !expanded && own.ownMessageCount === 0;
+      return own;
+    }
+    function failed(error) {
+      countLabel('own messages unavailable');
+      status.textContent = error.message;
+      retry.hidden = false;
+      if (!expanded) toggle.hidden = true;
+      messages.replaceChildren();
+    }
+    async function load(expand, initialCounts = null) {
+      const request = ++generation;
+      const stale = () => request !== generation || (expand && body.isConnected === false);
+      retry.hidden = true;
+      status.textContent = expand ? 'Loading all own messages…' : '';
+      countLabel('own messages loading…');
+      try {
+        const payload = await (initialCounts || requestOwnCounts([item.video_id], host));
+        if (stale()) return;
+        const own = setSummary(payload);
+        if (!expand) return;
+        let offset = 0;
+        do {
+          const page = await host.requestJson(`videos/${encodeURIComponent(item.video_id)}/messages/own`, {
+            capture_id: own.captureId, channel_id: own.channelId, limit: MESSAGE_PAGE_SIZE, offset,
+          });
+          if (stale()) return;
+          if (page.captureId !== own.captureId || page.channelId !== own.channelId
+              || page.offset !== offset || page.total !== own.ownMessageCount
+              || (!page.messages.length && offset < page.total)) {
+            throw new Error('Own messages changed while loading. Retry to load a consistent chat.');
+          }
+          const authors = await resolveAuthorChannels(page.messages, host);
+          if (stale()) return;
+          messages.append(...page.messages.map(message => messageRow(item.video_id, message, authors, host)));
+          offset += page.messages.length;
+          status.textContent = offset < page.total
+            ? `Loading own messages: ${offset.toLocaleString()} of ${page.total.toLocaleString()}…`
+            : `All ${formatCount(page.total, 'own message')}${item.query ? ' (not limited to search matches)' : ''}`;
+        } while (offset < own.ownMessageCount);
+      } catch (error) {
+        if (!stale()) failed(error);
+      }
+    }
+    toggle.addEventListener('click', () => {
+      expanded = !expanded;
+      toggle.textContent = expanded ? 'Hide all' : 'Show all';
+      toggle.setAttribute('aria-label', `${expanded ? 'Hide' : 'Show'} all own messages`);
+      toggle.setAttribute('aria-expanded', String(expanded));
+      preview.hidden = expanded;
+      excerptLabel.hidden = expanded || !item.query;
+      messages.hidden = !expanded;
+      messages.replaceChildren();
+      if (expanded) return load(true);
+      ++generation;
+      status.textContent = '';
+      return load(false);
+    });
+    retry.addEventListener('click', () => {
+      messages.replaceChildren();
+      return load(expanded);
+    });
+    // Refresh on every expansion; don't reuse identity or message pages across account changes.
+    load(false, item.ownCounts);
   }
 
   function chatCard(item, host) {
@@ -454,6 +574,7 @@
     title.append(profileThumbnail(item.channelThumbnailPath, item.channelName, 'ytlc-title-avatar'), titleText);
     const summary = document.createElement('div');
     summary.className = 'details';
+    summary.title = 'Counts cover the entire current capture, not just search matches.';
     summary.textContent = [
       formatCount(item.message_count, 'message'),
       formatCount(item.author_count, 'author'),
@@ -471,12 +592,12 @@
       item.video_id, message, item.authorChannels || new Map(), host, Boolean(item.query),
     )));
     body.append(preview);
-    if (item.query) {
-      const label = document.createElement('div');
-      label.className = 'details';
-      label.textContent = 'Matching message excerpts';
-      body.append(label);
-    }
+    const label = document.createElement('div');
+    label.className = 'details';
+    label.textContent = 'Matching message excerpts';
+    label.hidden = !item.query;
+    body.append(label);
+    ownMessageControls(item, host, body, summary, preview, label);
     if (item.status === 'partial') {
       const partial = document.createElement('div');
       partial.className = 'details';

@@ -33,6 +33,9 @@ a.ytlc-message-author:hover { text-decoration: underline; }
 .ytlc-search-card { min-width: 0; }
 .ytlc-search-preview { margin-top: 8px; }
 .ytlc-search-preview .ytlc-message-body { grid-template-columns: 1fr; gap: 2px; }
+.ytlc-own-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ytlc-own-messages { max-height: 560px; overflow: auto; scrollbar-gutter: stable; }
+.ytlc-search-card [hidden] { display: none; }
 
 @media (max-width: 760px) {
   .ytlc-panel-heading { display: grid; }

@@ -465,6 +465,43 @@ class YTLiveChatPlugin:
     ) -> tuple[int, Any] | None:
         if method == "GET" and path == "status":
             return 200, self.status()
+        own_messages_match = re.fullmatch(r"videos/([A-Za-z0-9_-]{11})/messages/own", path)
+        if method == "GET" and (path == "own-message-counts" or own_messages_match):
+            if self._database_path is None:
+                return 503, {"error": "YT Live Chat is not ready"}
+            try:
+                if path == "own-message-counts":
+                    video_ids = list(dict.fromkeys(query.get("id") or []))
+                    if not 1 <= len(video_ids) <= 500 or any(
+                        not re.fullmatch(r"[A-Za-z0-9_-]{11}", value) for value in video_ids
+                    ):
+                        raise ValueError("Expected between 1 and 500 YouTube video IDs")
+                else:
+                    limit = int((query.get("limit") or ["100"])[0])
+                    offset = int((query.get("offset") or ["0"])[0])
+                    capture_id = int((query.get("capture_id") or ["0"])[0])
+                    expected_channel = (query.get("channel_id") or [""])[0]
+                    if not 1 <= limit <= 500 or offset < 0 or capture_id < 1 or not expected_channel:
+                        raise ValueError("Expected limit 1..500, nonnegative offset, capture_id and channel_id")
+                try:
+                    channel_id = self._authors({"own": True, "others": False})[2]
+                except RuntimeError:
+                    return 503, {"error": (
+                        "Own messages are unavailable because the YouTube account could not be verified. "
+                        "Check the configured cookie and proxy, then retry after one minute. "
+                        "Other local chat results are unaffected."
+                    )}
+                if path == "own-message-counts":
+                    return 200, {"videos": search.own_message_counts(self._database_path, video_ids, channel_id)}
+                if channel_id != expected_channel:
+                    return 409, {"error": "The YouTube account changed. Retry to load this account's own messages."}
+                return 200, search.own_messages(
+                    self._database_path, own_messages_match.group(1), channel_id, capture_id, limit, offset,
+                )
+            except ValueError as exc:
+                return 400, {"error": str(exc)}
+            except RuntimeError as exc:
+                return 409, {"error": str(exc)}
         if method == "GET" and path == "collection":
             if self._database_path is None:
                 return 503, {"error": "YT Live Chat is not ready"}

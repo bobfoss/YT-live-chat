@@ -109,6 +109,20 @@ other broadcast endpoint, then capture completion time. Like counts are null.
 YTL supplies canonical titles through its bounded video lookup. Chat queries,
 presence, prefix matching, and bounded revision-keyed match caching stay in YTLC.
 
+Cards asynchronously enrich the selected page with `own-message-counts` (at
+most 500 video IDs), using the existing author/capture index. Counts cover all
+own message actions in the current capture, independently of query/author
+filters, and appear between total messages and authors. This separate request
+does not gate local search, cards, facets or result totals on account verification.
+Failed verification displays an unavailable count and a retry control, never zero.
+Show all replaces excerpts with full own messages, fetched in 100-message pages
+from `videos/<id>/messages/own` (API maximum 500). Hide all restores excerpts.
+The page API re-verifies the host account and requires the expected account and
+current capture IDs, rejecting changes rather than mixing accounts or revisions.
+Each expansion refreshes counts/identity and loads anew; generation checks discard
+late responses after hiding, retrying or navigation. Errors clear partially loaded
+messages and offer retry; there is no persisted ownership flag or schema change.
+
 The additive `plugin_search_filters_v1` contract forwards `own`/`others`
 booleans consistently to matching, collection browsing, and selected-page
 hydration. Both default on, preserving all-author search. Selective author

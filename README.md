@@ -44,13 +44,22 @@ navigation with other enabled plugins and works independently of YT Comments.
 Global chat cards require a nonblank matching query and share native sorting,
 filters, and pagination. Each card represents one video's current capture and
 shows up to three message excerpts with timestamp and known-author links.
+The summary shows total messages, **own messages**, then authors. Own-message
+counts cover the entire current capture, not just search matches. **Show all**
+expands all your captured messages for that video in order, with full text,
+profile thumbnails and timestamp links; **Hide all** returns to the excerpts.
+Messages load in 100-message pages inside a scrollable card. Zero own messages
+has no expansion button. Partial captures still only contain what was captured.
+Counts load separately so optional account verification cannot delay local
+results. If verification fails, the count is labelled unavailable (not zero),
+with **Retry own messages**; no guessed or stale account identity is used.
 Newest uses broadcast end (then start); Oldest uses broadcast start (then end).
 Missing broadcast timestamps fall back to the capture time, labelled Captured.
 Like counts are unknown. Superseded captures and system actions do not match.
 Indexed matches use a bounded memory cache invalidated by current capture IDs;
 no schema rebuild or library rescan is required.
 
-The **own** and **others** checkboxes beside the shared result controls filter
+The **own** and **others** checkboxes under Live chats in the left sidebar filter
 message matches and excerpts, both on the collection and in global search.
 Both start checked (all authors); neither checked returns no chat cards. A chat
 can qualify for both groups. “Own” means the active channel authenticated by

@@ -64,7 +64,7 @@ function descendants(element, className) {
     .filter(child => child.className.split(' ').includes(className));
 }
 
-function renderChat(item) {
+function renderChat(item, host = {}) {
   const plugin = registeredPlugin({ document: { createElement: name => new TestElement(name) } });
   return plugin.search.renderResult({ video_id: 'abcdefghijk', ...item }, {
     ui: {
@@ -72,8 +72,164 @@ function renderChat(item) {
       localChannelHref: id => `/channels/${id}`,
       formatTime: value => value || '',
     },
+    ...host,
   });
 }
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const ownCounts = (total = 3, channelId = 'UCown', captureId = 1) => ({
+  videos: {abcdefghijk: {captureId, channelId, ownMessageCount: total}},
+});
+const ownItem = () => ({capture_id: 1, message_count: 9, author_count: 4, query: 'match',
+  messages: [{messageText: 'matching preview'}], ownCounts: Promise.resolve(ownCounts())});
+
+test('own message counts do not delay local result preparation', async () => {
+  const plugin = registeredPlugin();
+  const calls = [];
+  let finish;
+  const items = [{video_id: 'abcdefghijk', messages: []}];
+  await plugin.search.prepareResults(items, {
+    requestJson: (...args) => { calls.push(args); return new Promise(resolve => { finish = resolve; }); },
+    libraryVideos: async () => new Map(),
+  });
+  assert.equal(calls[0][0], 'own-message-counts');
+  assert.deepEqual(Array.from(calls[0][1].id), ['abcdefghijk']);
+  finish(ownCounts());
+  assert.equal((await items[0].ownCounts).videos.abcdefghijk.ownMessageCount, 3);
+});
+
+test('Show all pages full own messages; Hide all restores matching excerpts', async () => {
+  const calls = [];
+  const card = renderChat(ownItem(), {
+    requestJson: async (path, params) => {
+      calls.push([path, params]);
+      if (path === 'own-message-counts') return ownCounts();
+      return {captureId: 1, channelId: 'UCown', total: 3, offset: params.offset,
+        messages: (params.offset === 0 ? [0, 1] : [2]).map(i => ({
+          sequence: i, messageText: `full nonmatching text ${i}`, authorName: '@me',
+          authorChannelId: 'UCown', offsetMs: 12000,
+        }))};
+    },
+    libraryChannels: async () => new Map([['UCown', {thumbnail_path: 'thumbs/me.jpg'}]]),
+  });
+  await flush();
+  assert.match(card.textContent, /9 messages · 3 own messages · 4 authors/);
+  const [toggle, retry, status] = descendants(card, 'ytlc-own-controls')[0].children;
+  const [preview, messages] = descendants(card, 'ytlc-search-preview');
+  assert.equal(toggle.hidden, false);
+  await toggle.listeners.click();
+  assert.equal(toggle.textContent, 'Hide all');
+  assert.equal(toggle.attributes['aria-expanded'], 'true');
+  assert.equal(preview.hidden, true);
+  assert.equal(messages.hidden, false);
+  assert.equal(messages.children.length, 3);
+  assert.match(messages.textContent, /full nonmatching text 2/);
+  assert.match(status.textContent, /All 3 own messages \(not limited to search matches\)/);
+  assert.equal(descendants(messages, 'ytlc-message-author')[0].href, '/channels/@me');
+  assert.equal(descendants(messages, 'ytlc-message-time')[0].href, 'https://www.youtube.com/watch?v=abcdefghijk&t=12s');
+  assert.equal(descendants(messages, 'ytlc-avatar')[0].children[0].src, '/thumbs/me.jpg');
+  assert.deepEqual(calls.slice(1).map(call => call[1].offset), [0, 2]);
+  assert.ok(calls.slice(1).every(call => call[1].channel_id === 'UCown' && call[1].capture_id === 1 && !call[1].q));
+  await toggle.listeners.click();
+  assert.equal(messages.hidden, true);
+  assert.equal(messages.children.length, 0);
+  assert.equal(preview.hidden, false);
+  assert.equal(toggle.attributes['aria-expanded'], 'false');
+  assert.equal(retry.hidden, true);
+});
+
+test('zero own messages hide expansion; verification failure is unknown and retryable', async () => {
+  const zero = renderChat({...ownItem(), ownCounts: Promise.resolve(ownCounts(0))});
+  await flush();
+  assert.match(zero.textContent, /9 messages · 0 own messages · 4 authors/);
+  assert.equal(descendants(zero, 'ytlc-own-controls')[0].children[0].hidden, true);
+  const card = renderChat({...ownItem(), ownCounts: Promise.resolve({error: 'Account unavailable'})}, {
+    requestJson: async () => ownCounts(1),
+  });
+  await flush();
+  const [toggle, retry, status] = descendants(card, 'ytlc-own-controls')[0].children;
+  assert.match(card.textContent, /own messages unavailable/);
+  assert.doesNotMatch(card.textContent, /0 own messages/);
+  assert.equal(status.textContent, 'Account unavailable');
+  assert.equal(toggle.hidden, true);
+  assert.equal(retry.hidden, false);
+  await retry.listeners.click();
+  assert.match(card.textContent, /1 own message · 4 authors/);
+  assert.equal(toggle.hidden, false);
+  assert.equal(retry.hidden, true);
+});
+
+test('rapid show-hide-show ignores earlier message responses', async () => {
+  const pending = [];
+  const card = renderChat(ownItem(), {requestJson: async (path) => {
+    if (path === 'own-message-counts') return ownCounts(1);
+    return new Promise(resolve => pending.push(resolve));
+  }});
+  await flush();
+  const [toggle] = descendants(card, 'ytlc-own-controls')[0].children;
+  const messages = descendants(card, 'ytlc-own-messages')[0];
+  const first = toggle.listeners.click();
+  await flush();
+  await toggle.listeners.click();
+  const second = toggle.listeners.click();
+  await flush();
+  pending[1]({captureId: 1, channelId: 'UCown', total: 1, offset: 0, messages: [{messageText: 'new'}]});
+  await second;
+  pending[0]({captureId: 1, channelId: 'UCown', total: 1, offset: 0, messages: [{messageText: 'stale'}]});
+  await first;
+  assert.equal(messages.children.length, 1);
+  assert.match(messages.textContent, /new/);
+  assert.doesNotMatch(messages.textContent, /stale/);
+});
+
+test('failed later page clears incomplete messages and retry reloads from offset zero', async () => {
+  let failing = true;
+  const offsets = [];
+  const card = renderChat(ownItem(), {requestJson: async (path, params) => {
+    if (path === 'own-message-counts') return ownCounts(2);
+    offsets.push(params.offset);
+    if (params.offset && failing) throw new Error('The YouTube account changed. Retry.');
+    return {captureId: 1, channelId: 'UCown', total: 2, offset: params.offset, messages: [{messageText: 'own'}]};
+  }});
+  await flush();
+  const [toggle, retry, status] = descendants(card, 'ytlc-own-controls')[0].children;
+  const messages = descendants(card, 'ytlc-own-messages')[0];
+  await toggle.listeners.click();
+  assert.equal(messages.children.length, 0);
+  assert.equal(retry.hidden, false);
+  assert.match(status.textContent, /account changed/);
+  failing = false;
+  await retry.listeners.click();
+  assert.equal(messages.children.length, 2);
+  assert.deepEqual(offsets, [0, 1, 0, 1]);
+});
+
+test('replaced capture has no misleading count or Show all control', async () => {
+  const card = renderChat({...ownItem(), ownCounts: Promise.resolve(ownCounts(3, 'UCown', 2))});
+  await flush();
+  assert.match(card.textContent, /own messages unavailable/);
+  assert.match(card.textContent, /capture changed/);
+  assert.equal(descendants(card, 'ytlc-own-controls')[0].children[0].hidden, true);
+});
+
+test('navigation away discards an in-flight own page and stops further paging', async () => {
+  let finish;
+  let pages = 0;
+  const card = renderChat(ownItem(), {requestJson: async (path) => {
+    if (path === 'own-message-counts') return ownCounts(3);
+    pages += 1;
+    return new Promise(resolve => { finish = resolve; });
+  }});
+  await flush();
+  const [toggle] = descendants(card, 'ytlc-own-controls')[0].children;
+  const loading = toggle.listeners.click();
+  await flush();
+  descendants(card, 'body')[0].isConnected = false;
+  finish({captureId: 1, channelId: 'UCown', total: 3, offset: 0, messages: [{messageText: 'old page'}]});
+  await loading;
+  assert.equal(pages, 1);
+  assert.equal(descendants(card, 'ytlc-own-messages')[0].children.length, 0);
+});
 
 test('browser asset registers recorded-chat card and detail extensions', () => {
   const plugin = registeredPlugin();
@@ -102,6 +258,7 @@ test('browser asset registers recorded-chat card and detail extensions', () => {
   assert.match(styles, /a\.ytlc-message-author \{ color: var\(--accent\);/);
   assert.match(styles, /\.ytlc-message-scroll \{[^}]*overflow: auto/);
   assert.match(styles, /\.ytlc-message-search/);
+  assert.match(styles, /\.ytlc-search-card \[hidden\] \{ display: none; \}/);
   assert.doesNotMatch(styles, /\.ytlc-load-more/);
 });
 
