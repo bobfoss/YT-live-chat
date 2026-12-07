@@ -348,15 +348,23 @@ test('collection fetch preserves blank query and delegates shared sort and page'
   ]);
   assert.deepEqual([...plugin.collection.sorts], ['newest', 'oldest']);
   assert.equal(plugin.search.fetch, undefined);
-  assert.equal(plugin.search.searchField.key, 'live_chat');
-  assert.deepEqual([...plugin.search.searchField.appliesToKinds], ['videos']);
-  assert.equal(plugin.search.videoFacet.presentHashParam, 'with-live-chats');
-  assert.equal(plugin.search.videoFacet.absentDisabledPreferenceKey, 'plugins.live_chat.filters.hide_absent');
   assert.equal(plugin.search.catalogCount({pluginStatus: {searchCatalogCount: 12}}), 12);
   await plugin.collection.fetch({query: 'hi', limit: 5, offset: 0, sort: 'newest', filters: {others: false}}, host);
   assert.equal(calls.at(-1)[1].own, '1');
   assert.equal(calls.at(-1)[1].others, '0');
   assert.deepEqual(Array.from(plugin.search.filters, option => option.key), ['own', 'others']);
+});
+
+test('live chat text search defaults off only at home and keeps independent video facets', () => {
+  const { searchField, videoFacet } = registeredPlugin().search;
+  assert.equal(searchField.key, 'live_chat');
+  assert.equal(searchField.homeDefaultEnabled, false);
+  assert.equal(searchField.defaultEnabled, true);
+  assert.deepEqual([...searchField.appliesToKinds], ['videos']);
+  assert.equal(videoFacet.presentHashParam, 'with-live-chats');
+  assert.equal(videoFacet.absentHashParam, 'without-live-chats');
+  assert.equal(videoFacet.presentDisabledPreferenceKey, 'plugins.live_chat.filters.hide_present');
+  assert.equal(videoFacet.absentDisabledPreferenceKey, 'plugins.live_chat.filters.hide_absent');
 });
 
 test('search preparation batches only selected video cards and captured authors', async () => {

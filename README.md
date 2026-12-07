@@ -18,13 +18,15 @@ Captured videos receive a **Recorded chat** indicator throughout YT Library's
 native video views. Their video detail page includes a collapsible, bounded
 message viewport that loads 100-message pages as the viewer approaches the end
 of the current window. Its search covers the complete captured chat with
-indexed prefix matching, so `burn` also matches `burning`. The same matching
-also participates in YT Library's global search through **Search in → Live chats**
-and the **live chats / no live chats** video facet. Timestamp links open the YouTube video at each message's recorded
-offset. Chat author names link to their local YTL channel entry, using the
-captured `@handle` in the local URL, when the captured author channel ID is
-present in the library. The viewer does not yet synchronize with an embedded
-player.
+indexed prefix matching, so `burn` also matches `burning`. On YT Library's home
+Search, check **Search in → Live chats** to include message text; it starts
+unchecked. The separate **live chats / no live chats** video facet still filters
+videos by captured-chat presence, independently of text search. Scoped video
+search and **Meta → Live chats** keep their existing defaults. Timestamp links
+open the YouTube video at each message's recorded offset. Chat author names
+link to their local YTL channel entry using the captured `@handle` in the URL
+when the captured author channel ID is present in the library. The viewer
+does not yet synchronize with an embedded player.
 
 Message authors use locally cached channel profile thumbnails, with round
 initial-letter placeholders for unknown channels or missing/broken images.
