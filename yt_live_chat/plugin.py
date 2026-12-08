@@ -462,6 +462,12 @@ class YTLiveChatPlugin:
             return {}
         return search.hydrate(self._database_path, ids, query, self._authors(filters))
 
+    def channel_search_lines(self, video_ids: list[str], query: str, *, filters: dict[str, bool] | None = None) -> dict[str, list[dict]]:
+        return search.channel_search_lines(self._database_path, video_ids, query, self._authors(filters))
+
+    def channel_search_video_ids(self, query: str, *, video_ids: frozenset[str], filters: dict[str, bool] | None = None) -> set[str]:
+        return search.channel_video_ids(self._database_path, query, self._authors(filters), video_ids)
+
     def handle_api(
         self,
         method: str,
@@ -555,6 +561,7 @@ class YTLiveChatPlugin:
                     video_id,
                     limit=limit,
                     offset=offset,
+                    around=(query.get("around") or [""])[0],
                 )
             except ValueError as exc:
                 return 400, {"error": str(exc)}

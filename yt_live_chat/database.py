@@ -574,6 +574,7 @@ def list_video_messages(
     *,
     limit: int = 250,
     offset: int = 0,
+    around: str = "",
 ) -> dict[str, Any]:
     normalized_video_id = str(video_id or "").strip()
     if not normalized_video_id:
@@ -606,6 +607,18 @@ def list_video_messages(
                 "messages": [],
             }
         capture_id = int(capture["capture_id"])
+        if around:
+            anchor = conn.execute("""
+                SELECT sequence FROM chat_actions WHERE capture_id=? AND is_message=1 AND
+                   (message_id=? OR (message_id='' AND CAST(capture_id AS TEXT)||':'||sequence=?))
+                LIMIT 1
+            """, (capture_id, around, around)).fetchone()
+            if anchor:
+                preceding = conn.execute(
+                    "SELECT COUNT(*) FROM chat_actions WHERE capture_id=? AND is_message=1 AND sequence<?",
+                    (capture_id, anchor[0]),
+                ).fetchone()[0]
+                offset = max(0, preceding - limit // 2)
         total = int(
             conn.execute(
                 """

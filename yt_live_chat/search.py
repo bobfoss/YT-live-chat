@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from .database import _fts_query, connect
-from .message_display import message_display_fields
+from .message_display import message_display_fields, render_message_snippet
 
 
 ALL_AUTHORS = (True, True, "")
@@ -198,6 +198,40 @@ def descriptors(
         "oldest_at": row["broadcast_started_at"] or row["broadcast_ended_at"] or row["completed_at"],
         "like_count": None,
     } for row in rows]
+
+
+def channel_video_ids(db_path: Path, query: str, authors: tuple[bool, bool, str], video_ids: frozenset[str]) -> set[str]:
+    return {row["video_id"] for row in _matched_rows(
+        db_path, _current_captures(db_path, video_ids), query, authors, scoped=True,
+    )}
+
+
+def channel_search_lines(db_path: Path, video_ids: list[str], query: str, authors: tuple[bool, bool, str]) -> dict[str, list[dict]]:
+    try:
+        expression = _fts_query(query)
+    except ValueError:
+        return {}
+    author_sql, author_params = _author_condition(authors)
+    conn = connect(db_path, read_only=True)
+    try:
+        result: dict[str, list[dict]] = {}
+        for row in conn.execute(f"""
+            SELECT t.video_id, a.capture_id, a.sequence, a.message_id, a.video_offset_ms,
+                   a.author_name, highlight(chat_message_search_fts,1,'<mark>','</mark>') AS snippet
+            FROM chat_message_search_fts JOIN chat_actions a ON a.rowid=chat_message_search_fts.rowid
+            JOIN chat_targets t ON t.latest_capture_id=a.capture_id
+            WHERE chat_message_search_fts MATCH ? AND a.is_message=1 AND t.replay_status='captured'
+              AND t.video_id IN (SELECT value FROM json_each(?)) AND {author_sql}
+            ORDER BY t.video_id, a.sequence
+        """, (f"message_text : ({expression})", json.dumps(video_ids), *author_params)):
+            result.setdefault(row["video_id"], []).append({
+                "target": row["message_id"] or f'{row["capture_id"]}:{row["sequence"]}',
+                "offsetMs": row["video_offset_ms"], "label": row["author_name"],
+                "snippet": render_message_snippet(row["snippet"]),
+            })
+        return result
+    finally:
+        conn.close()
 
 
 def hydrate(

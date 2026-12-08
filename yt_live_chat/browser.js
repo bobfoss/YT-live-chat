@@ -236,16 +236,28 @@
         `videos/${encodeURIComponent(videoId)}/messages${searchQuery ? '/search' : ''}`,
         searchQuery
           ? { limit: MESSAGE_PAGE_SIZE, offset, q: searchQuery }
-          : { limit: MESSAGE_PAGE_SIZE, offset },
+          : { limit: MESSAGE_PAGE_SIZE, offset, ...(panel.dataset.chatAnchor ? {around: panel.dataset.chatAnchor} : {}) },
       );
       if (generation !== Number(panel.dataset.ytlcLoadGeneration || 0)) return;
       const pageMessages = searchQuery ? (payload.matches || []) : (payload.messages || []);
       const authorChannels = await resolveAuthorChannels(pageMessages, host);
       if (generation !== Number(panel.dataset.ytlcLoadGeneration || 0)) return;
       if (offset === 0) messages.replaceChildren();
-      messages.append(...pageMessages.map(
-        message => messageRow(videoId, message, authorChannels, host, Boolean(searchQuery)),
-      ));
+      const renderRows = (items, authors, captureId) => items.map(message => {
+        const key = message.messageId || `${captureId}:${message.sequence}`;
+        const line = !searchQuery && panel.matchLines?.get(key);
+        const row = messageRow(videoId, line ? {...message, snippet: line.snippet} : message, authors, host, Boolean(searchQuery || line));
+        row.dataset.messageTarget = key;
+        return row;
+      });
+      messages.append(...renderRows(pageMessages, authorChannels, payload.captureId));
+      if (panel.dataset.chatAnchor && !searchQuery) {
+        delete panel.dataset.chatAnchor;
+        host.ui.offerEarlierRows(messages, payload.offset, MESSAGE_PAGE_SIZE, async (earlier, limit) => {
+          const page = await host.requestJson(`videos/${encodeURIComponent(videoId)}/messages`, {offset: earlier, limit});
+          return renderRows(page.messages, await resolveAuthorChannels(page.messages, host), page.captureId);
+        });
+      }
       const loaded = Number(payload.offset || 0) + pageMessages.length;
       const total = Number(payload.total || loaded);
       panel.dataset.ytlcNextOffset = String(loaded);
@@ -452,7 +464,7 @@
     }]
     : [];
 
-  async function prepareSearchResults(items, host) {
+  async function prepareSearchResults(items, host, options = {}) {
     // Optional account enrichment must not hold up otherwise-local search results.
     for (let start = 0; start < items.length; start += 500) {
       const batch = items.slice(start, start + 500);
@@ -460,7 +472,7 @@
       for (const item of batch) item.ownCounts = counts;
     }
     const [videos, authors] = await Promise.all([
-      host.libraryVideos([...new Set(items.map(item => item.video_id))]),
+      options.sharedVideos ? new Map() : host.libraryVideos([...new Set(items.map(item => item.video_id))]),
       resolveAuthorChannels(items.flatMap(item => item.messages || []), host),
     ]);
     for (const item of items) {
@@ -602,6 +614,13 @@
     titleText.className = 'creator-name';
     titleText.textContent = item.title || item.video_id;
     title.append(profileThumbnail(item.channelThumbnailPath, item.channelName, 'ytlc-title-avatar'), titleText);
+    body.append(kind, title);
+    chatContent(item, host, body);
+    card.append(body);
+    return card;
+  }
+
+  function chatContent(item, host, body = document.createElement('div')) {
     const summary = document.createElement('div');
     summary.className = 'details';
     summary.title = 'Counts cover the entire current capture, not just search matches.';
@@ -615,7 +634,7 @@
     const dateLabel = item.broadcast_ended_at ? 'Broadcast ended'
       : item.broadcast_started_at ? 'Broadcast started' : 'Captured';
     date.textContent = `${dateLabel} ${host.ui.formatTime(dateValue)}`;
-    body.append(kind, title, summary, date);
+    body.append(summary, date);
     const preview = document.createElement('div');
     preview.className = 'ytlc-search-preview';
     preview.append(...(item.messages || []).map(message => messageRow(
@@ -634,8 +653,7 @@
       partial.textContent = 'Partial capture';
       body.append(partial);
     }
-    card.append(body);
-    return card;
+    return body;
   }
 
   browserApi.register({
@@ -668,6 +686,9 @@
       catalogCount: status => Number(status?.pluginStatus?.searchCatalogCount || 0),
       prepareResults: prepareSearchResults,
       renderResult: chatCard,
+      renderContent: chatContent,
+      resultKind: 'Live chat',
+      cardClass: 'ytlc-search-card',
     },
     channelVideoTabs,
     entityCards: {
@@ -677,6 +698,15 @@
       render: renderEntityCard,
     },
     videoDetail: {
+      async revealMatch(panel, context, host) {
+        panel.matchLines = new Map(context.lines.map(line => [line.target, line]));
+        const key = [context.target, context.first].find(id => panel.matchLines.has(id)) || context.lines[0]?.target;
+        if (key) panel.dataset.chatAnchor = key;
+        setExpanded(panel, true);
+        resetMessageView(panel);
+        await loadMessagePage(panel, host);
+        return key && panel.querySelector(`[data-message-target="${CSS.escape(key)}"]`);
+      },
       capability: 'video_live_chat_messages',
       render: renderVideoPanel,
     },

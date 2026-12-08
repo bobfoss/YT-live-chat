@@ -137,6 +137,12 @@ class SearchTests(unittest.TestCase):
             [row for row in global_rows if row["video_id"] in ids],
         )
         self.assertEqual(self.plugin.scoped_search_result_descriptors("morn", video_ids=frozenset()), [])
+        lines = self.plugin.channel_search_lines(list(ids), "morn")["abcdefghijk"]
+        self.assertIn("<mark>", lines[0]["snippet"])
+        status, page = self.plugin.handle_api("GET", "videos/abcdefghijk/messages", {"around": [lines[0]["target"]]})
+        self.assertEqual(status, 200)
+        self.assertTrue(any(row["messageId"] == lines[0]["target"] or
+                            f'{page["captureId"]}:{row["sequence"]}' == lines[0]["target"] for row in page["messages"]))
 
     def test_superseded_captures_and_status_changes_invalidate_cached_matches(self):
         self.assertEqual(self.plugin.filter_videos("good")["search_match_ids"], {"abcdefghijk"})
