@@ -90,10 +90,14 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(meta["messages"][0]["messageText"], "😂 :_yt_custom:")
         _, own = self.own_page(meta["capture_id"])
         self.assertEqual(own["messages"][0]["messageText"], "😂 :_yt_custom:")
+        _, messages = self.plugin.handle_api("GET", "videos/abcdefghijk/messages", {})
         _, detail = self.plugin.handle_api("GET", "videos/abcdefghijk/messages/search", {"q": ["tears"]})
         self.assertEqual(detail["matches"][0]["snippet"], "<mark>😂</mark> :_yt_custom:")
         global_cards = self.plugin.hydrate_search_results(["chat:abcdefghijk"], "tears")
-        self.assertEqual(global_cards["chat:abcdefghijk"]["messages"][0]["snippet"], "<mark>😂</mark> :_yt_custom:")
+        global_card = global_cards["chat:abcdefghijk"]
+        self.assertEqual(global_card["messages"][0]["snippet"], "<mark>😂</mark> :_yt_custom:")
+        for rows in (meta["messages"], own["messages"], messages["messages"], detail["matches"], global_card["messages"]):
+            self.assertEqual(rows[0]["emojiNames"], {"😂": "Face with tears of joy"})
         conn = connect(self.database, read_only=True)
         try:
             text = conn.execute("SELECT message_text FROM chat_actions WHERE capture_id=? AND sequence=1",

@@ -31,8 +31,9 @@ when the captured author channel ID is present in the library. The viewer
 does not yet synchronize with an embedded player.
 
 Standard emoji shortcodes display as Unicode emoji in chat messages and search
-excerpts, including in existing captures. The Python `emoji` package supplies
-the shortcode data; YTLC does not fetch emoji images. Unrecognized codes, such
+excerpts, including in existing captures. Hover over a recognized emoji to see
+its name. The Python `emoji` package supplies the shortcode and name data; YTLC
+does not fetch emoji images. Unrecognized codes, such
 as YouTube-only custom emoji, remain readable as text. Captures and search
 matching are unchanged, so no rescan or reindex is needed.
 

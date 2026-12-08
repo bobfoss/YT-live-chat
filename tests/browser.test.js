@@ -33,30 +33,74 @@ function registeredPlugin(globals = {}) {
   return plugin;
 }
 
+class TestTextNode {
+  constructor(data, parent) {
+    this.data = data;
+    this.parent = parent;
+  }
+
+  get textContent() { return this.data; }
+
+  replaceWith(...parts) {
+    this.parent.childNodes.splice(this.parent.childNodes.indexOf(this), 1,
+      ...parts.map(part => typeof part === 'string' ? new TestTextNode(part, this.parent) : part));
+  }
+}
+
 class TestElement {
   constructor(tagName) {
     this.tagName = tagName;
     this.className = '';
-    this.children = [];
+    this.childNodes = [];
     this.dataset = {};
     this.attributes = {};
     this.listeners = {};
-    this.value = '';
   }
 
+  get children() { return this.childNodes.filter(child => child instanceof TestElement); }
+
   set textContent(value) {
-    this.value = String(value);
-    this.children = [];
+    this.replaceChildren(String(value));
   }
 
   get textContent() {
-    return this.value + this.children.map(child => child.textContent).join('');
+    return this.childNodes.map(child => child.textContent).join('');
   }
 
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.value = ''; this.children = children; }
+  set innerHTML(value) {
+    this.replaceChildren();
+    let target = this;
+    for (const part of value.split(/(<mark class="search-highlight">|<\/mark>)/)) {
+      if (part === '<mark class="search-highlight">') {
+        target = new TestElement('mark');
+        target.className = 'search-highlight';
+        this.append(target);
+      } else if (part === '</mark>') {
+        target = this;
+      } else if (part) {
+        target.append(part);
+      }
+    }
+  }
+
+  append(...children) {
+    this.childNodes.push(...children.map(child => typeof child === 'string' ? new TestTextNode(child, this) : child));
+  }
+  replaceChildren(...children) { this.childNodes = []; this.append(...children); }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, listener) { this.listeners[name] = listener; }
+}
+
+function createTreeWalker(element) {
+  const nodes = [];
+  function collect(parent) {
+    for (const child of parent.childNodes) {
+      if (child instanceof TestElement) collect(child);
+      else nodes.push(child);
+    }
+  }
+  collect(element);
+  return {nextNode: () => nodes.shift()};
 }
 
 function descendants(element, className) {
@@ -64,17 +108,44 @@ function descendants(element, className) {
     .filter(child => child.className.split(' ').includes(className));
 }
 
-function renderChat(item, host = {}) {
-  const plugin = registeredPlugin({ document: { createElement: name => new TestElement(name) } });
+function renderChat(item, {ui, ...host} = {}) {
+  const plugin = registeredPlugin({
+    document: {createElement: name => new TestElement(name), createTreeWalker},
+    NodeFilter: {SHOW_TEXT: 4},
+  });
   return plugin.search.renderResult({ video_id: 'abcdefghijk', ...item }, {
     ui: {
       localVideoHref: id => `/videos/${id}`,
       localChannelHref: id => `/channels/${id}`,
       formatTime: value => value || '',
+      ...ui,
     },
     ...host,
   });
 }
+
+test('emoji names wrap exact glyphs without changing text or search highlights', () => {
+  const names = {'👍': 'Thumbs up', '👍🏽': 'Thumbs up: medium skin tone', '👩‍💻': 'Woman technologist'};
+  const messageText = '👍🏽 & 👩‍💻 :_yt_custom: 👍';
+  const plain = renderChat({messages: [{messageText, emojiNames: names}]});
+  const message = descendants(plain, 'ytlc-message-text')[0];
+  assert.equal(message.textContent, messageText);
+  assert.deepEqual(descendants(message, 'ytlc-emoji').map(node => [node.textContent, node.title]), [
+    ['👍🏽', names['👍🏽']], ['👩‍💻', names['👩‍💻']], ['👍', names['👍']],
+  ]);
+  const snippet = 'Match 👍🏽 and <mark>👩‍💻</mark> then 👍.';
+  const search = renderChat({query: 'match', messages: [{snippet, emojiNames: names}]}, {ui: {
+    searchHighlight: {snippetHtml: value => value.replace('<mark>', '<mark class="search-highlight">')},
+  }});
+  const mark = descendants(search, 'search-highlight')[0];
+  const tooltip = descendants(mark, 'ytlc-emoji')[0];
+  assert.equal(mark.textContent, '👩‍💻');
+  assert.equal(tooltip.title, 'Woman technologist');
+  assert.equal(tooltip.attributes['aria-label'], tooltip.title);
+  assert.equal(tooltip.attributes.role, 'img');
+  assert.equal(descendants(search, 'ytlc-message-text')[0].textContent, 'Match 👍🏽 and 👩‍💻 then 👍.');
+  assert.equal(descendants(search, 'ytlc-emoji').length, 3);
+});
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const ownCounts = (total = 3, channelId = 'UCown', captureId = 1) => ({

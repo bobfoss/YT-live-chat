@@ -95,6 +95,35 @@
     return avatar;
   }
 
+  const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
+
+  function addEmojiTooltips(container, names) {
+    if (!graphemes || !names || !Object.keys(names).length) return;
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) textNodes.push(node);
+    for (const node of textNodes) {
+      const parts = [];
+      let end = 0;
+      for (const { segment, index } of graphemes.segment(node.data)) {
+        if (!Object.hasOwn(names, segment)) continue;
+        if (index > end) parts.push(node.data.slice(end, index));
+        const emoji = document.createElement('span');
+        emoji.className = 'ytlc-emoji';
+        emoji.title = names[segment];
+        emoji.setAttribute('role', 'img');
+        emoji.setAttribute('aria-label', names[segment]);
+        emoji.textContent = segment;
+        parts.push(emoji);
+        end = index + segment.length;
+      }
+      if (parts.length) {
+        if (end < node.data.length) parts.push(node.data.slice(end));
+        node.replaceWith(...parts);
+      }
+    }
+  }
+
   function messageRow(videoId, message, authorChannels, host, highlight = false) {
     const row = document.createElement('div');
     row.className = 'ytlc-message';
@@ -138,6 +167,7 @@
     } else {
       text.textContent = String(message.messageText || '');
     }
+    addEmojiTooltips(text, message.emojiNames);
     body.append(author, text);
     row.append(timestamp, profileThumbnail(profile?.thumbnail_path, message.authorName), body);
     return row;

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
-from emoji import emojize
+from emoji import EmojiMatch, analyze, emojize
 
 
 _MARK = re.compile(r"</?mark>")
@@ -34,3 +35,19 @@ def render_message_snippet(snippet: str) -> str:
     if ":" in snippet and "<mark>" in snippet:
         snippet = _SHORTCODE_WITH_MARKS.sub(render_highlighted_shortcode, snippet)
     return render_message_text(snippet)
+
+
+def message_display_fields(text: str, snippet: str | None = None) -> dict[str, Any]:
+    """Return rendered text and the package's names for its visible emoji."""
+    fields = {"messageText": render_message_text(text)}
+    if snippet is not None:
+        fields["snippet"] = render_message_snippet(snippet)
+    names: dict[str, str] = {}
+    for rendered in dict.fromkeys(fields.values()):
+        if rendered.isascii():
+            continue
+        for _, match in analyze(rendered):
+            if isinstance(match, EmojiMatch) and match.data and (code := match.data.get("en")):
+                name = code.strip(":").replace("_", " ")
+                names[match.emoji] = name[:1].upper() + name[1:]
+    return {**fields, "emojiNames": names} if names else fields
