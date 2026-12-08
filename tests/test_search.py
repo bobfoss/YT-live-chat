@@ -83,6 +83,25 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(page["total"], 1)
         self.plugin._account_identity.assert_not_called()
 
+    def test_emoji_render_in_detail_collection_global_and_own_messages(self):
+        self.capture("abcdefghijk", ":face_with_tears_of_joy: :_yt_custom:", "2026-06-01")
+        self.plugin._account_identity = Mock(return_value={"channel_id": "UCauthor1"})
+        meta = self.collection(own=1, others=0)["results"][0]
+        self.assertEqual(meta["messages"][0]["messageText"], "😂 :_yt_custom:")
+        _, own = self.own_page(meta["capture_id"])
+        self.assertEqual(own["messages"][0]["messageText"], "😂 :_yt_custom:")
+        _, detail = self.plugin.handle_api("GET", "videos/abcdefghijk/messages/search", {"q": ["tears"]})
+        self.assertEqual(detail["matches"][0]["snippet"], "<mark>😂</mark> :_yt_custom:")
+        global_cards = self.plugin.hydrate_search_results(["chat:abcdefghijk"], "tears")
+        self.assertEqual(global_cards["chat:abcdefghijk"]["messages"][0]["snippet"], "<mark>😂</mark> :_yt_custom:")
+        conn = connect(self.database, read_only=True)
+        try:
+            text = conn.execute("SELECT message_text FROM chat_actions WHERE capture_id=? AND sequence=1",
+                                (meta["capture_id"],)).fetchone()[0]
+        finally:
+            conn.close()
+        self.assertEqual(text, ":face_with_tears_of_joy: :_yt_custom:")
+
     def test_descriptors_group_current_chat_with_broadcast_dates_and_no_likes(self):
         rows = self.plugin.search_result_descriptors("morn")
         self.assertEqual(len(rows), 2)

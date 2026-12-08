@@ -278,7 +278,7 @@ class PluginTests(unittest.TestCase):
             )
             self.assertEqual(code, 200)
             self.assertEqual(messages["total"], 2)
-            self.assertEqual(messages["messages"][0]["messageText"], ":heart:")
+            self.assertEqual(messages["messages"][0]["messageText"], "❤️")
             code, matches = plugin.handle_api(
                 "GET",
                 "videos/abcdefghijk/messages/search",

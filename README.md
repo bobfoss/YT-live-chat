@@ -30,6 +30,12 @@ link to their local YTL channel entry using the captured `@handle` in the URL
 when the captured author channel ID is present in the library. The viewer
 does not yet synchronize with an embedded player.
 
+Standard emoji shortcodes display as Unicode emoji in chat messages and search
+excerpts, including in existing captures. The Python `emoji` package supplies
+the shortcode data; YTLC does not fetch emoji images. Unrecognized codes, such
+as YouTube-only custom emoji, remain readable as text. Captures and search
+matching are unchanged, so no rescan or reindex is needed.
+
 Message authors use locally cached channel profile thumbnails, with round
 initial-letter placeholders for unknown channels or missing/broken images.
 Chat cards also show the uploader's cached profile thumbnail beside the title.

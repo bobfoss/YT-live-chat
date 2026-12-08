@@ -420,7 +420,7 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual(len(first_page["messages"]), 1)
             self.assertEqual(first_page["messages"][0]["authorName"], "First author")
             self.assertEqual(first_page["messages"][0]["offsetMs"], 20485)
-            self.assertEqual(second_page["messages"][0]["messageText"], ":heart:")
+            self.assertEqual(second_page["messages"][0]["messageText"], "❤️")
             search_page = search_video_messages(
                 database,
                 "abcdefghijk",

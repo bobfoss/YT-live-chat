@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from .database import _fts_query, connect
+from .message_display import render_message_snippet, render_message_text
 
 
 ALL_AUTHORS = (True, True, "")
@@ -58,6 +59,8 @@ def own_messages(
             FROM chat_actions INDEXED BY idx_chat_actions_author_channel
             WHERE {condition} ORDER BY sequence LIMIT ? OFFSET ?
         """, (*params, limit, offset))]
+        for message in messages:
+            message["messageText"] = render_message_text(message["messageText"])
         return {
             "videoId": video_id, "captureId": capture_id, "channelId": channel_id,
             "total": total, "limit": limit, "offset": offset, "messages": messages,
@@ -241,6 +244,9 @@ def hydrate(
                        substr(a.message_text,1,300) AS messageText, {snippet} AS snippet
                 FROM {source} WHERE {condition} ORDER BY a.sequence LIMIT 3
             """, params)]
+            for message in messages:
+                message["messageText"] = render_message_text(message["messageText"])
+                message["snippet"] = render_message_snippet(message["snippet"])
             if (match_query or not all(authors[:2])) and not messages:
                 continue
             results[key] = {**dict(row), "id": key, "messages": messages, "query": query.strip()}

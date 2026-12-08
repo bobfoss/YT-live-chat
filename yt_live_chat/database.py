@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .jsonl import ParsedChatReplay
+from .message_display import render_message_snippet, render_message_text
 
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
@@ -624,7 +625,7 @@ def list_video_messages(
                 "messageId": str(row["message_id"]),
                 "authorChannelId": str(row["author_channel_id"]),
                 "authorName": str(row["author_name"]),
-                "messageText": str(row["message_text"]),
+                "messageText": render_message_text(row["message_text"]),
             }
             for row in conn.execute(
                 """
@@ -718,8 +719,8 @@ def search_video_messages(
                 "messageId": str(row["message_id"]),
                 "authorChannelId": str(row["author_channel_id"]),
                 "authorName": str(row["author_name"]),
-                "messageText": str(row["message_text"]),
-                "snippet": str(row["snippet"]),
+                "messageText": render_message_text(row["message_text"]),
+                "snippet": render_message_snippet(row["snippet"]),
             }
             for row in conn.execute(
                 """
