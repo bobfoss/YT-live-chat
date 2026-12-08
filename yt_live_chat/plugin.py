@@ -28,6 +28,7 @@ from .database import (
     utc_now,
     video_replay_status,
 )
+from .jsonl import summarize_chat_actions
 
 
 def _targeted_video_ids(params: dict[str, Any]) -> tuple[str, ...] | None:
@@ -319,12 +320,7 @@ class YTLiveChatPlugin:
             ),
             uploader_channel_id=str(payload.get("uploader_channel_id") or ""),
         )
-        action_count = len(download.parsed.actions)
-        message_count = download.parsed.message_count
-        message = (
-            f"Downloaded {action_count} chat action(s) and {message_count} "
-            f"message(s) for {video_id}"
-        )
+        message = f"Downloaded {summarize_chat_actions(download.parsed)} (video {video_id})"
         if not stored["created"]:
             message += "; capture content was already stored"
         runtime.log("info", message)

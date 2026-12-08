@@ -245,6 +245,11 @@ class PluginTests(unittest.TestCase):
 
             self.assertEqual(result["outcome"], "found")
             self.assertEqual(result["found"], 1)
+            self.assertEqual(
+                result["message"],
+                "Downloaded 3 chat actions: 2 messages, 1 system notice (video abcdefghijk)",
+            )
+            self.assertIn(("info", result["message"], ""), runtime.logs)
             status = database_status(root / "yt_live_chat.sqlite3")
             self.assertEqual(status["capturedVideoCount"], 1)
             self.assertEqual(status["replayCaptureCount"], 1)

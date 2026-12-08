@@ -11,7 +11,9 @@ name is **YTLC**.
 YTLC downloads recorded live chat for ended livestreams through YT Library's
 host-owned YouTube service. It preserves the source as JSONL, normalizes actions
 into its own SQLite database, and reports capture statistics in YT Library's
-Advanced Plugins panel. YT Library retains ownership of cookies, proxy policy,
+Advanced Plugins panel. Replay download logs break down the action total into
+messages and recognized non-message types, such as system notices. Unknown types
+count as other actions. YT Library retains ownership of cookies, proxy policy,
 request pacing, retries, logging, cancellation, and the persistent worker queue.
 
 Captured videos receive a **Recorded chat** indicator throughout YT Library's

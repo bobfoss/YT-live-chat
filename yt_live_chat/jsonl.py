@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,19 @@ MESSAGE_RENDERERS = frozenset(
         "liveChatTextMessageRenderer",
     }
 )
+
+NON_MESSAGE_ACTION_LABELS = {
+    "addBannerToLiveChatCommand": "banner update",
+    "removeBannerForLiveChatCommand": "banner update",
+    "markChatItemAsDeletedAction": "moderation event",
+    "markChatItemsByAuthorAsDeletedAction": "moderation event",
+    "replaceLiveChatRendererAction": "chat display update",
+}
+NON_MESSAGE_RENDERER_LABELS = {
+    "liveChatViewerEngagementMessageRenderer": "system notice",
+    "liveChatModeChangeMessageRenderer": "chat mode change",
+    "liveChatPlaceholderItemRenderer": "placeholder",
+}
 
 
 @dataclass(frozen=True)
@@ -40,6 +54,23 @@ class ParsedChatReplay:
     author_count: int
     first_offset_ms: int | None
     last_offset_ms: int | None
+
+
+def summarize_chat_actions(replay: ParsedChatReplay) -> str:
+    """Describe the recorded action total and its disjoint constituent counts."""
+    other_counts = Counter(
+        NON_MESSAGE_ACTION_LABELS.get(action.action_type)
+        or NON_MESSAGE_RENDERER_LABELS.get(action.renderer_type, "other action")
+        for action in replay.actions
+        if not action.is_message
+    )
+
+    def count_label(count: int, label: str) -> str:
+        return f"{count} {label}{'' if count == 1 else 's'}"
+
+    parts = [count_label(replay.message_count, "message")]
+    parts.extend(count_label(count, label) for label, count in sorted(other_counts.items()))
+    return f"{count_label(len(replay.actions), 'chat action')}: {', '.join(parts)}"
 
 
 def _text(value: Any) -> str:
