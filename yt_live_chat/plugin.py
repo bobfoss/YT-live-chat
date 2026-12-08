@@ -446,6 +446,15 @@ class YTLiveChatPlugin:
             return []
         return search.descriptors(self._database_path, query, self._library_videos, authors=self._authors(filters))
 
+    def scoped_search_result_descriptors(
+        self, query: str, *, video_ids: frozenset[str], filters: dict[str, bool] | None = None,
+    ) -> list[dict[str, Any]]:
+        if self._database_path is None:
+            return []
+        return search.descriptors(
+            self._database_path, query, self._library_videos, authors=self._authors(filters), video_ids=video_ids,
+        )
+
     def hydrate_search_results(
         self, ids: list[str], query: str, *, filters: dict[str, bool] | None = None,
     ) -> dict[str, dict[str, Any]]:

@@ -129,6 +129,15 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(self.plugin.hydrate_search_results(["chat:abcdefghijk"], "unmatched"), {})
         self.assertEqual(self.plugin.hydrate_search_results([], "morning"), {})
 
+    def test_channel_candidates_scope_existing_chat_results(self):
+        global_rows = self.plugin.search_result_descriptors("morn")
+        ids = frozenset({"abcdefghijk"})
+        self.assertEqual(
+            self.plugin.scoped_search_result_descriptors("morn", video_ids=ids),
+            [row for row in global_rows if row["video_id"] in ids],
+        )
+        self.assertEqual(self.plugin.scoped_search_result_descriptors("morn", video_ids=frozenset()), [])
+
     def test_superseded_captures_and_status_changes_invalidate_cached_matches(self):
         self.assertEqual(self.plugin.filter_videos("good")["search_match_ids"], {"abcdefghijk"})
         self.capture("abcdefghijk", "a replacement conversation", "2026-04-01")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -92,15 +93,16 @@ def catalog_count(db_path: Path | str) -> int:
         conn.close()
 
 
-def _current_captures(db_path: Path | str) -> list[dict[str, Any]]:
+def _current_captures(db_path: Path | str, video_ids: frozenset[str] | None = None) -> list[dict[str, Any]]:
+    scope = "AND t.video_id IN (SELECT value FROM json_each(?))" if video_ids is not None else ""
     conn = connect(db_path, read_only=True)
     try:
-        return [dict(row) for row in conn.execute("""
+        return [dict(row) for row in conn.execute(f"""
             SELECT t.video_id, c.capture_id, c.message_count, c.author_count,
                    c.status, c.completed_at, c.broadcast_started_at, c.broadcast_ended_at
             FROM chat_targets t JOIN chat_captures c ON c.capture_id=t.latest_capture_id
-            WHERE t.replay_status='captured' ORDER BY t.video_id
-        """)]
+            WHERE t.replay_status='captured' {scope} ORDER BY t.video_id
+        """, (json.dumps(sorted(video_ids)),) if video_ids is not None else ())]
     finally:
         conn.close()
 
@@ -108,7 +110,7 @@ def _current_captures(db_path: Path | str) -> list[dict[str, Any]]:
 @lru_cache(maxsize=32)
 def _matching_captures(
     db_path: str, current_ids: tuple[int, ...], match_query: str,
-    authors: tuple[bool, bool, str],
+    authors: tuple[bool, bool, str], scoped: bool = False,
 ) -> frozenset[int]:
     # Capture revisions are immutable. The current-ID tuple invalidates this
     # bounded cache even when several acquisitions finish in the same second.
@@ -124,13 +126,16 @@ def _matching_captures(
                     WHERE a.capture_id=t.latest_capture_id AND a.is_message=1 AND {author_sql}
                 )
             """, author_params) if int(row[0]) in current)
+        capture_scope = "AND a.capture_id IN (SELECT value FROM json_each(?))" if scoped else ""
+        scope_params = (json.dumps(current_ids),) if scoped else ()
         return frozenset(
             int(row[0]) for row in conn.execute(f"""
                 SELECT DISTINCT a.capture_id
                 FROM chat_message_search_fts
                 JOIN chat_actions a ON a.rowid=chat_message_search_fts.rowid
                 WHERE chat_message_search_fts MATCH ? AND a.is_message=1 AND {author_sql}
-            """, (f"message_text : ({match_query})", *author_params))
+                {capture_scope}
+            """, (f"message_text : ({match_query})", *author_params, *scope_params))
             if int(row[0]) in current
         )
     finally:
@@ -144,9 +149,9 @@ def _presence(video_ids: tuple[str, ...]) -> frozenset[str]:
 
 def _matched_rows(
     db_path: Path | str, rows: list[dict[str, Any]], query: str,
-    authors: tuple[bool, bool, str] = ALL_AUTHORS,
+    authors: tuple[bool, bool, str] = ALL_AUTHORS, *, scoped: bool = False,
 ) -> list[dict[str, Any]]:
-    if not any(authors[:2]):
+    if not rows or not any(authors[:2]):
         return []
     if not query.strip() and all(authors[:2]):
         return rows
@@ -155,7 +160,7 @@ def _matched_rows(
     except ValueError:
         return []
     matches = _matching_captures(
-        str(Path(db_path).resolve()), tuple(row["capture_id"] for row in rows), match_query, authors,
+        str(Path(db_path).resolve()), tuple(row["capture_id"] for row in rows), match_query, authors, scoped,
     )
     return [row for row in rows if row["capture_id"] in matches]
 
@@ -176,11 +181,12 @@ def descriptors(
     db_path: Path | str, query: str,
     library_videos: Callable[[Iterable[str]], Iterable[dict[str, Any]]],
     *, browse: bool = False, authors: tuple[bool, bool, str] = ALL_AUTHORS,
+    video_ids: frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     if not query.strip() and not browse:
         return []
-    rows = _current_captures(db_path)
-    rows = _matched_rows(db_path, rows, query, authors)
+    rows = _current_captures(db_path, video_ids)
+    rows = _matched_rows(db_path, rows, query, authors, scoped=video_ids is not None)
     titles: dict[str, str] = {}
     for start in range(0, len(rows), 500):
         titles.update((video["video_id"], str(video.get("title") or ""))
