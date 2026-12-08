@@ -330,6 +330,8 @@ test('browser asset registers recorded-chat card and detail extensions', () => {
   assert.match(styles, /\.ytlc-message-scroll \{[^}]*overflow: auto/);
   assert.match(styles, /\.ytlc-message-search/);
   assert.match(styles, /\.ytlc-search-card \[hidden\] \{ display: none; \}/);
+  assert.match(source, /details ytlc-excerpt-label/);
+  assert.match(styles, /\.search-grid:is\(\.layout-compact, \.layout-grid\) \.ytlc-search-card :is\(\.ytlc-excerpt-label, \.ytlc-own-controls, \.ytlc-own-messages\)\s*\{\s*display: none/);
   assert.doesNotMatch(styles, /\.ytlc-load-more/);
 });
 

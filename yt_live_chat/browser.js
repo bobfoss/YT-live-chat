@@ -623,7 +623,7 @@
     )));
     body.append(preview);
     const label = document.createElement('div');
-    label.className = 'details';
+    label.className = 'details ytlc-excerpt-label';
     label.textContent = 'Matching message excerpts';
     label.hidden = !item.query;
     body.append(label);

@@ -36,6 +36,12 @@ a.ytlc-message-author:hover { text-decoration: underline; }
 .ytlc-own-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .ytlc-own-messages { max-height: 560px; overflow: auto; scrollbar-gutter: stable; }
 .ytlc-search-card [hidden] { display: none; }
+.search-grid:is(.layout-compact, .layout-grid) .ytlc-search-card :is(.ytlc-excerpt-label, .ytlc-own-controls, .ytlc-own-messages) {
+  display: none;
+}
+.search-grid:is(.layout-compact, .layout-grid) .ytlc-search-card .ytlc-search-preview[hidden]:not(.ytlc-own-messages) {
+  display: block;
+}
 
 @media (max-width: 760px) {
   .ytlc-panel-heading { display: grid; }
