@@ -55,24 +55,21 @@ def _targeted_video_ids(params: dict[str, Any]) -> tuple[str, ...] | None:
     return tuple(dict.fromkeys(requested))
 
 
-def _checked_recently(value: Any, cutoff: datetime) -> bool:
+RECENT_BROADCAST_WINDOW = timedelta(hours=72)
+RECENT_REPLAY_RETRY = timedelta(hours=6)
+
+
+def _broadcast_timestamp(value: Any) -> datetime | None:
     try:
-        checked_at = datetime.fromisoformat(
-            str(value or "").replace("Z", "+00:00")
-        ).astimezone(timezone.utc)
+        stamp = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
     except ValueError:
-        return False
-    return checked_at >= cutoff
+        return None
+    return stamp if stamp.tzinfo is not None else None
 
 
 def _recent_broadcast_end(value: Any, now: datetime) -> bool:
-    try:
-        ended_at = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-        if ended_at.tzinfo is None:
-            return False
-    except ValueError:
-        return False
-    return timedelta(0) <= now - ended_at <= timedelta(hours=72)
+    ended_at = _broadcast_timestamp(value)
+    return ended_at is not None and timedelta(0) <= now - ended_at <= RECENT_BROADCAST_WINDOW
 
 
 def _unavailable_error(message: str) -> bool:
@@ -167,7 +164,7 @@ class YTLiveChatPlugin:
                     "Queue recorded live-chat downloads for eligible ended "
                     "livestreams? The common worker queue can be stopped and resumed."
                 ),
-                "hooks": ("video_scan",),
+                "hooks": ("video_scan", "recent_broadcast_retry"),
             },
         )
 
@@ -196,10 +193,18 @@ class YTLiveChatPlugin:
             retry_days = 7
         now = datetime.now(timezone.utc)
         normal_retry = timedelta(days=retry_days)
+        recent_retry = params.get("hook") == "recent_broadcast_retry"
         explicit_retry = params.get("manual") is True and not params.get("hook")
-        states = replay_states(self._database_path)
+        if recent_retry:
+            videos = tuple(context.recently_ended_videos(since=now - RECENT_BROADCAST_WINDOW, through=now))
+            if not videos:
+                return []
+            states = replay_states(self._database_path, (video["video_id"] for video in videos))
+        else:
+            videos = context.library_videos()
+            states = replay_states(self._database_path)
         tasks: list[dict[str, Any]] = []
-        for video in context.library_videos():
+        for video in videos:
             video_id = str(video.get("video_id") or "").strip()
             if not video_id or (requested is not None and video_id not in requested):
                 continue
@@ -211,15 +216,14 @@ class YTLiveChatPlugin:
             replay_status = str(state.get("replay_status") or "")
             if replay_status == "captured":
                 continue
-            retry_after = normal_retry
-            if replay_status == "not_available" and _recent_broadcast_end(
+            checked_at = _broadcast_timestamp(state.get("replay_checked_at"))
+            recent_miss = replay_status == "not_available" and _recent_broadcast_end(
                 video.get("broadcast_ended_at"), now,
-            ):
-                retry_after = min(normal_retry, timedelta(hours=6))
-            if not explicit_retry and replay_status and _checked_recently(
-                state.get("replay_checked_at"),
-                now - retry_after,
-            ):
+            )
+            if recent_retry and (not recent_miss or checked_at is None):
+                continue
+            retry_after = min(normal_retry, RECENT_REPLAY_RETRY) if recent_miss else normal_retry
+            if not explicit_retry and replay_status and checked_at is not None and checked_at > now - retry_after:
                 continue
             tasks.append(
                 {

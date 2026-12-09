@@ -134,7 +134,7 @@ class PluginTests(unittest.TestCase):
             process = plugin.worker_processes()[0]
             self.assertEqual(process["id"], "replay")
             self.assertEqual(process["service"], "youtube")
-            self.assertEqual(process["hooks"], ("video_scan",))
+            self.assertEqual(process["hooks"], ("video_scan", "recent_broadcast_retry"))
             self.assertEqual(process["buttonLabel"], "Download recorded live chats")
             content_type, browser_script = plugin.handle_browser_asset("browser.js")
             self.assertEqual(content_type, "text/javascript; charset=utf-8")
@@ -371,6 +371,25 @@ class ReplayRetryTests(unittest.TestCase):
         self.assertEqual(self.plan(), [])
         self.observe(hours_ago=6.01)
         self.assertEqual(len(self.plan()), 1)
+
+    def test_scheduled_retry_only_requeues_due_recent_missing_replays(self) -> None:
+        context = FakePlanningContext([])
+        context.recently_ended_videos = lambda **_: [self.video]
+
+        def retry():
+            return self.plugin.plan_worker("replay", context, {"hook": "recent_broadcast_retry"})
+
+        self.assertEqual(retry(), [])
+        for outcome, hours in (("not_available", 5.99), ("unavailable", 200), ("failed", 200)):
+            self.observe(outcome, hours_ago=hours)
+            self.assertEqual(retry(), [])
+        self.observe(hours_ago=6)
+        self.assertEqual([task["video_id"] for task in retry()], [self.video["video_id"]])
+        self.plugin.run_worker("replay", retry()[0], FakeRuntime())
+        self.assertEqual(retry(), [])
+        self.observe(hours_ago=24)
+        self.video["broadcast_ended_at"] = (self.now - timedelta(hours=73)).isoformat()
+        self.assertEqual(retry(), [])
 
     def test_old_unknown_or_invalid_end_keeps_long_backoff(self) -> None:
         self.observe()

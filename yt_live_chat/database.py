@@ -296,18 +296,24 @@ def _refresh_catalog_stats(conn: sqlite3.Connection, now: str) -> None:
     )
 
 
-def replay_states(db_path: Path | str) -> dict[str, dict[str, Any]]:
+def replay_states(
+    db_path: Path | str, video_ids: Iterable[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    ids = list(dict.fromkeys(video_ids)) if video_ids is not None else None
+    batches = [None] if ids is None else [ids[i:i + 500] for i in range(0, len(ids), 500)]
     conn = connect(db_path, read_only=True)
     try:
         return {
             str(row["video_id"]): dict(row)
+            for batch in batches
             for row in conn.execute(
-                """
+                f"""
                 SELECT video_id, replay_status, replay_checked_at,
                        latest_capture_id, last_error
                 FROM chat_targets
+                {"" if batch is None else "WHERE video_id IN (" + ",".join("?" for _ in batch) + ")"}
                 ORDER BY video_id
-                """
+                """, batch or (),
             )
         }
     finally:

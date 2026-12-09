@@ -77,10 +77,13 @@ six hours. Each new observation restarts that interval; after the window,
 the normal backoff applies. Missing, naive, invalid, or future end dates do
 not qualify. `failed` and `unavailable` retain the normal backoff.
 
-A direct manual replay request bypasses negative-observation backoff, while
+The host's `recent_broadcast_retry` hook periodically plans only due
+`not_available` observations within that recent window. It neither runs a
+metadata scan nor starts a stopped queue. A direct manual replay request
+bypasses negative-observation backoff, while
 all metadata-scan hooks (including manual scans) obey it. Captured targets
 are skipped in both cases. Planning itself does no acquisition or observation
-write: hooks and the bulk action are opportunities to retry, not a new timer.
+write: hooks and the bulk action only plan queue work.
 Stable video task IDs let the host deduplicate queued/running work. The worker
 records the next observation so repeated automatic planning cannot hot-loop.
 No chat availability is inferred from broadcast state.
