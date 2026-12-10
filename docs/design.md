@@ -89,11 +89,18 @@ records the next observation so repeated automatic planning cannot hot-loop.
 No chat availability is inferred from broadcast state.
 
 yt-dlp output is validated as JSONL before it is atomically moved to a
-content-addressed `.jsonl` artifact. YTLC stores immutable capture revisions
+content-addressed `.jsonl` artifact. Replays without viewer messages are discarded
+from staging and recorded as `not_available`, with the existing replay retry
+policy and a reason distinguishing them from an absent track. An empty response
+cannot hide an existing capture with messages. YTLC stores immutable capture revisions
 and normalized action rows containing offsets, action and renderer types,
 message/author fields, and the preserved raw action payload. Repeating an
 identical download reuses the source hash and does not duplicate actions or
 statistics.
+For explicit cleanup of previously stored empty replays, `discard_empty_replays`
+takes capture IDs and checks both the stored message count and the action rows.
+It keeps the original check time and falls back to the latest nonempty replay
+if one exists. The caller handles the corresponding unshared source artifacts.
 
 The browser integration is plugin-owned. It uses YT Library's generic
 `entityCards` and `videoDetail` contracts, queries at most 500 video identities

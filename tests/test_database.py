@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from yt_live_chat.database import (
@@ -11,6 +12,7 @@ from yt_live_chat.database import (
     _CHANNEL_CHAT_PARTICIPATION_CTE,
     connect,
     database_status,
+    discard_empty_replays,
     initialize_database,
     list_channel_chat_videos,
     list_video_messages,
@@ -466,6 +468,49 @@ class DatabaseTests(unittest.TestCase):
             state = replay_states(database)["abcdefghijk"]
             self.assertEqual(state["replay_status"], "not_available")
             self.assertEqual(state["last_error"], "No recorded chat track")
+
+    def test_empty_replay_cleanup_keeps_the_check_and_any_previous_messages(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            database = initialize_database(root / "chat.sqlite3")
+            source = root / "chat.jsonl"
+            source.write_text(CHAT_JSONL, encoding="utf-8")
+            parsed = parse_chat_jsonl(source)
+            args = dict(source_path="replay.jsonl", source_bytes=100, yt_dlp_version="test", parsed=parsed,
+                        started_at="2026-01-01T00:00:00Z", broadcast_started_at=None,
+                        broadcast_ended_at=None, broadcast_status_checked_at=None)
+            first = "abcdefghijk"
+            second = "lmnopqrstuv"
+            old = store_replay_capture(database, first, source_sha256="a" * 64, **args)["captureId"]
+            empty = store_replay_capture(database, first, source_sha256="b" * 64, **args)["captureId"]
+            banner_only = store_replay_capture(database, second, source_sha256="c" * 64, **args)["captureId"]
+            with closing(connect(database)) as conn, conn:
+                conn.execute("UPDATE chat_captures SET message_count=0, author_count=0 WHERE capture_id IN (?, ?)",
+                             (empty, banner_only))
+                conn.execute("DELETE FROM chat_actions WHERE is_message=1 AND capture_id IN (?, ?)",
+                             (empty, banner_only))
+            before = replay_states(database)[second]["replay_checked_at"]
+            with self.assertRaisesRegex(ValueError, "without viewer messages"):
+                discard_empty_replays(database, (empty, old))
+            self.assertEqual(video_replay_status(database, [first])[first]["capture_id"], empty)
+            with closing(connect(database)) as conn, conn:
+                conn.execute("UPDATE chat_captures SET message_count=0 WHERE capture_id=?", (old,))
+            with self.assertRaisesRegex(ValueError, "without viewer messages"):
+                discard_empty_replays(database, (old,))
+            with closing(connect(database)) as conn, conn:
+                conn.execute("UPDATE chat_captures SET message_count=2 WHERE capture_id=?", (old,))
+            self.assertEqual(discard_empty_replays(database, (empty, banner_only)), 2)
+            state = video_replay_status(database, [first, second])
+            self.assertEqual(state[first]["capture_id"], old)
+            self.assertEqual(state[first]["message_count"], 2)
+            self.assertEqual(state[second]["replay_checked_at"], before)
+            self.assertEqual(state[second]["replay_status"], "not_available")
+            self.assertIn("no viewer messages", state[second]["last_error"])
+            self.assertIsNone(state[second]["capture_id"])
+            status = database_status(database)
+            self.assertEqual(status["replayCaptureCount"], 1)
+            self.assertEqual(status["actionCount"], 3)
+            self.assertEqual(status["messageCount"], 2)
 
     def test_channel_chat_videos_list_latest_captures_in_broadcast_order(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

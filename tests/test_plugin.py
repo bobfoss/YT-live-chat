@@ -38,8 +38,9 @@ class FakePlanningContext:
 
 
 class FakeRuntime:
-    def __init__(self, *, available: bool = True) -> None:
+    def __init__(self, *, available: bool = True, source: str = CHAT_JSONL) -> None:
         self.available = available
+        self.source = source
         self.logs = []
 
     def stop_requested(self):
@@ -55,7 +56,7 @@ class FakeRuntime:
                 .replace("%(id)s", video_id)
                 .replace("%(ext)s", "live_chat.json")
             )
-            output.write_text(CHAT_JSONL, encoding="utf-8")
+            output.write_text(self.source, encoding="utf-8")
             return {"id": video_id, "subtitles": {"live_chat": [{"ext": "json"}]}}
         return {"id": video_id, "subtitles": {}}
 
@@ -330,6 +331,31 @@ class PluginTests(unittest.TestCase):
                 payload["videos"]["abcdefghijk"]["replay_status"],
                 "not_available",
             )
+
+    def test_banner_only_replay_is_a_retryable_miss_and_does_not_replace_messages(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            plugin = create_plugin()
+            plugin.start(FakeContext(root, root / "yt_live_chat.config.json"))
+            video_id = "abcdefghijk"
+            task = {"video_id": video_id}
+            runtime = FakeRuntime(source=CHAT_JSONL.splitlines()[0])
+            result = plugin.run_worker("replay", task, runtime)
+            self.assertEqual(result["outcome"], "not_available")
+            self.assertIn("no viewer messages", result["message"])
+            self.assertEqual(plugin.filter_videos("")["video_ids"], set())
+            self.assertEqual(plugin.handle_api("GET", "collection", {})[1]["total"], 0)
+            state = plugin.handle_api("GET", "videos", {"id": [video_id]})[1]["videos"][video_id]
+            self.assertEqual(state["replay_status"], "not_available")
+            self.assertIn("discarded", state["last_error"])
+            self.assertIsNone(state["capture_id"])
+            self.assertEqual(list((root / "captures").rglob("*.jsonl")), [])
+            plugin.run_worker("replay", task, FakeRuntime())
+            plugin.run_worker("replay", task, runtime)
+            state = plugin.handle_api("GET", "videos", {"id": [video_id]})[1]["videos"][video_id]
+            self.assertEqual(state["replay_status"], "captured")
+            self.assertEqual(state["message_count"], 2)
+            self.assertEqual(len(list((root / "captures").rglob("*.jsonl"))), 1)
 
 
 class ReplayRetryTests(unittest.TestCase):

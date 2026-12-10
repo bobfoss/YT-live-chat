@@ -60,6 +60,8 @@ def download_recorded_chat(
             raise RuntimeError("yt-dlp advertised recorded live chat but wrote no JSONL")
         source = candidates[0]
         parsed = parse_chat_jsonl(source)
+        if not parsed.message_count:
+            return ReplayDownload(status="empty")
         source_sha256 = _sha256(source)
         destination_dir = capture_root / video_id[:2] / video_id
         destination_dir.mkdir(parents=True, exist_ok=True)

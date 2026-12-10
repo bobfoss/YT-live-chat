@@ -13,6 +13,7 @@ from . import __version__, search
 from .acquisition import download_recorded_chat
 from .config import config_path, ensure_config_file, load_config
 from .database import (
+    EMPTY_REPLAY_MESSAGE,
     INTEGRATION_CONTRACT_VERSION,
     SCHEMA_VERSION,
     captured_video_ids,
@@ -291,15 +292,20 @@ class YTLiveChatPlugin:
                 "skipped": 1 if replay_status == "unavailable" else 0,
                 "message": message,
             }
-        if download.status == "not_available":
-            message = f"No recorded live chat is currently available for {video_id}"
+        if download.status in {"not_available", "empty"}:
+            empty = download.status == "empty"
+            message = (
+                f"{EMPTY_REPLAY_MESSAGE} for {video_id}; discarded the replay"
+                if empty else f"No recorded live chat is currently available for {video_id}"
+            )
             record_replay_observation(
                 self._database_path,
                 video_id,
                 "not_available",
                 message=message,
+                keep_captured=empty,
             )
-            runtime.log("warn", message)
+            runtime.log("info" if empty else "warn", message)
             return {
                 "outcome": "not_available",
                 "processed": 1,

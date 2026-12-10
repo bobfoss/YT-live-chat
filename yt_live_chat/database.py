@@ -17,6 +17,7 @@ SCHEMA_VERSION = 5
 INTEGRATION_CONTRACT_VERSION = 1
 SEARCH_TOKEN = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*", re.UNICODE)
 MAX_MESSAGE_PAGE_SIZE = 500
+EMPTY_REPLAY_MESSAGE = "Recorded live chat contained no viewer messages"
 _CHANNEL_CHAT_PARTICIPATION_CTE = """
     WITH participation AS MATERIALIZED (
         SELECT capture_id,
@@ -379,6 +380,7 @@ def record_replay_observation(
     replay_status: str,
     *,
     message: str = "",
+    keep_captured: bool = False,
 ) -> None:
     if replay_status not in {"not_available", "unavailable", "failed"}:
         raise ValueError(f"Invalid replay observation status: {replay_status}")
@@ -398,8 +400,12 @@ def record_replay_observation(
                   replay_checked_at = excluded.replay_checked_at,
                   last_error = excluded.last_error,
                   updated_at = excluded.updated_at
+                WHERE NOT ? OR chat_targets.replay_status <> 'captured' OR NOT EXISTS (
+                    SELECT 1 FROM chat_captures c
+                    WHERE c.capture_id = chat_targets.latest_capture_id AND c.message_count > 0
+                )
                 """,
-                (video_id, replay_status, now, str(message or "")[:10_000], now),
+                (video_id, replay_status, now, str(message or "")[:10_000], now, keep_captured),
             )
     finally:
         conn.close()
@@ -420,6 +426,8 @@ def store_replay_capture(
     broadcast_status_checked_at: str | None,
     uploader_channel_id: str = "",
 ) -> dict[str, Any]:
+    if not parsed.message_count:
+        raise ValueError("Cannot store a replay with no viewer messages")
     completed_at = utc_now()
     conn = connect(db_path)
     try:
@@ -525,6 +533,48 @@ def store_replay_capture(
             )
             _refresh_catalog_stats(conn, completed_at)
         return {"captureId": capture_id, "created": created}
+    finally:
+        conn.close()
+
+
+def discard_empty_replays(db_path: Path | str, capture_ids: Iterable[int]) -> int:
+    """Delete only explicitly selected, verified empty replay revisions from the database."""
+    ids = tuple(dict.fromkeys(capture_ids))
+    if not ids:
+        return 0
+    placeholders = ",".join("?" for _ in ids)
+    conn = connect(db_path)
+    try:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            valid = conn.execute(f"""
+                SELECT COUNT(*) FROM chat_captures c
+                WHERE c.capture_id IN ({placeholders}) AND c.mode = 'replay' AND c.message_count = 0
+                  AND NOT EXISTS (SELECT 1 FROM chat_actions a WHERE a.capture_id = c.capture_id AND a.is_message = 1)
+            """, ids).fetchone()[0]
+            if valid != len(ids):
+                raise ValueError("All selected captures must be existing replays without viewer messages")
+            targets = conn.execute(f"""
+                SELECT video_id, replay_status, last_error FROM chat_targets
+                WHERE latest_capture_id IN ({placeholders})
+            """, ids).fetchall()
+            now = utc_now()
+            for target in targets:
+                previous = conn.execute("""
+                    SELECT capture_id FROM chat_captures
+                    WHERE video_id = ? AND mode = 'replay' AND message_count > 0
+                    ORDER BY completed_at DESC, capture_id DESC LIMIT 1
+                """, (target["video_id"],)).fetchone()
+                status, last_error = target["replay_status"], target["last_error"]
+                if status == "captured" and previous is None:
+                    status, last_error = "not_available", EMPTY_REPLAY_MESSAGE
+                conn.execute("""
+                    UPDATE chat_targets SET latest_capture_id = ?, replay_status = ?, last_error = ?, updated_at = ?
+                    WHERE video_id = ?
+                """, (previous[0] if previous else None, status, last_error, now, target["video_id"]))
+            conn.execute(f"DELETE FROM chat_captures WHERE capture_id IN ({placeholders})", ids)
+            _refresh_catalog_stats(conn, now)
+        return len(ids)
     finally:
         conn.close()
 
