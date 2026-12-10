@@ -472,6 +472,15 @@ class YTLiveChatPlugin:
     def channel_search_video_ids(self, query: str, *, video_ids: frozenset[str], filters: dict[str, bool] | None = None) -> set[str]:
         return search.channel_video_ids(self._database_path, query, self._authors(filters), video_ids)
 
+    def video_search_option_memberships(self, query: str) -> dict[str, frozenset[str]]:
+        if self._database_path is None:
+            raise RuntimeError("YT Live Chat is not ready")
+        try:
+            channel_id = self._authors({"own": True, "others": False})[2]
+        except RuntimeError:
+            raise RuntimeError("Video counts need a verified YouTube account. Check the cookie and proxy, then retry.") from None
+        return search.author_video_memberships(self._database_path, query, channel_id)
+
     def handle_api(
         self,
         method: str,
@@ -480,6 +489,12 @@ class YTLiveChatPlugin:
     ) -> tuple[int, Any] | None:
         if method == "GET" and path == "status":
             return 200, self.status()
+        if method == "GET" and path == "filter-counts":
+            try:
+                memberships = self.video_search_option_memberships((query.get("q") or [""])[0])
+            except RuntimeError as exc:
+                return 503, {"error": str(exc)}
+            return 200, {"filterCounts": {key: len(ids) for key, ids in memberships.items()}}
         own_messages_match = re.fullmatch(r"videos/([A-Za-z0-9_-]{11})/messages/own", path)
         if method == "GET" and (path == "own-message-counts" or own_messages_match):
             if self._database_path is None:

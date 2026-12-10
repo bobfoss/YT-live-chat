@@ -669,6 +669,9 @@
       capability: 'video_live_chat_search',
       label: 'Live chats',
       serverResults: true,
+      fetchFilterCounts: async ({ query }, host) => (
+        await host.requestJson('filter-counts', { q: query })
+      ).filterCounts,
       filters: [
         { key: 'own', label: 'own', hashParam: 'live-chat-own', disabledPreferenceKey: 'plugins.live_chat.filters.hide_own' },
         { key: 'others', label: 'others', hashParam: 'live-chat-others', disabledPreferenceKey: 'plugins.live_chat.filters.hide_others' },

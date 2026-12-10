@@ -177,6 +177,15 @@ def filter_videos(
     }
 
 
+def author_video_memberships(db_path: Path | str, query: str, channel_id: str) -> dict[str, frozenset[str]]:
+    """Find current captures with a matching message in each author bucket."""
+    rows = _current_captures(db_path)
+    return {
+        key: frozenset(row["video_id"] for row in _matched_rows(db_path, rows, query, authors))
+        for key, authors in (("own", (True, False, channel_id)), ("others", (False, True, channel_id)))
+    }
+
+
 def descriptors(
     db_path: Path | str, query: str,
     library_videos: Callable[[Iterable[str]], Iterable[dict[str, Any]]],

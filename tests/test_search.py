@@ -210,6 +210,26 @@ class SearchTests(unittest.TestCase):
             self.plugin.search_result_descriptors("morn", filters=own)
         self.assertEqual(self.plugin.handle_api("GET", "collection", {"others": ["false"]})[0], 400)
 
+    def test_author_filter_counts_overlap_and_use_only_current_matching_captures(self):
+        identity = self.plugin._account_identity = Mock(return_value={"channel_id": "UCauthor1"})
+
+        def counts(query):
+            status, payload = self.plugin.handle_api("GET", "filter-counts", {"q": [query]})
+            self.assertEqual(status, 200)
+            return payload["filterCounts"]
+
+        self.assertEqual(counts(""), {"own": 2, "others": 2})
+        self.assertEqual(counts("morn"), {"own": 2, "others": 0})
+        self.capture("abcdefghijk", "replacement", "2026-05-01")
+        self.assertEqual(counts("morn"), {"own": 1, "others": 0})
+        identity.return_value = {"channel_id": "UCauthor2"}
+        self.assertEqual(counts("morn"), {"own": 0, "others": 1})
+        identity.side_effect = RuntimeError("offline")
+        self.assertEqual(self.plugin.handle_api("GET", "filter-counts", {})[0], 503)
+        self.assertEqual(self.collection()["total"], 2)
+        identity.side_effect = None
+        self.assertEqual(counts(""), {"own": 2, "others": 2})
+
     def test_identity_failure_preserves_presence_but_never_broadens_author_matching(self):
         identity = self.plugin._account_identity = Mock(side_effect=RuntimeError("private transport detail"))
         for filters, label in (({"own": True, "others": False}, "Own-only"),

@@ -136,6 +136,13 @@ there is no capture-time ownership flag or migration. Match-cache keys include
 the selected author groups and verified account ID. Presence facets still mean
 captured chat regardless of author choices.
 
+The sidebar count read finds distinct videos in the captured-chat matches for
+the current text (all current captures for blank text), before author selections
+or pagination. A video counts in both buckets if it has a matching message from
+each. The collection counts those sets directly; Search intersects them with
+the native video facet population. Both load separately from results, so failed
+account verification leaves the counts unavailable without changing results.
+
 YTLC advertises the `channel_live_chat_history` capability and contributes a
 browser `channelVideoTabs` entry. Its count and page requests query only the
 latest capture associated with each video, group matching message actions by
