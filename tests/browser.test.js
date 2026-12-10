@@ -115,6 +115,14 @@ function renderChat(item, {ui, ...host} = {}) {
   });
   return plugin.search.renderResult({ video_id: 'abcdefghijk', ...item }, {
     ui: {
+      createSearchVideoCard(video, options) {
+        const card = new TestElement('article');
+        card.video = video;
+        card.options = options;
+        card.classList = {add: name => { card.className += ` ${name}`; }};
+        card.append(options.content);
+        return card;
+      },
       localVideoHref: id => `/videos/${id}`,
       localChannelHref: id => `/channels/${id}`,
       formatTime: value => value || '',
@@ -295,7 +303,7 @@ test('navigation away discards an in-flight own page and stops further paging', 
   const [toggle] = descendants(card, 'ytlc-own-controls')[0].children;
   const loading = toggle.listeners.click();
   await flush();
-  descendants(card, 'body')[0].isConnected = false;
+  card.options.content.isConnected = false;
   finish({captureId: 1, channelId: 'UCown', total: 3, offset: 0, messages: [{messageText: 'old page'}]});
   await loading;
   assert.equal(pages, 1);
@@ -482,10 +490,10 @@ test('chat cards use cached author and uploader thumbnails without changing link
   assert.equal(descendants(card, 'ytlc-message-time')[0].href,
     'https://www.youtube.com/watch?v=abcdefghijk&t=125s');
   assert.equal(descendants(card, 'ytlc-message-text')[0].textContent, 'Hello from chat');
-  const title = descendants(card, 'video-title')[0];
-  assert.equal(title.href, '/videos/abcdefghijk');
-  assert.equal(descendants(title, 'creator-name')[0].textContent, 'Captured video');
-  assert.equal(descendants(title, 'ytlc-title-avatar')[0].children[0].src, '/thumbs/creator.jpg');
+  assert.equal(card.video.video_id, 'abcdefghijk');
+  assert.equal(card.video.metadata_title, 'Captured video');
+  assert.equal(card.video.metadata_channel_thumbnail_path, '/thumbs/creator.jpg');
+  assert.equal(card.options.resultKind, 'Live chat');
 });
 
 test('unknown, missing-image and unnamed authors get initial placeholders', () => {
@@ -503,7 +511,6 @@ test('unknown, missing-image and unnamed authors get initial placeholders', () =
   assert.ok(rows.every(row => descendants(row, 'ytlc-avatar')[0].children.length === 0));
   assert.deepEqual(rows.map(row => descendants(row, 'ytlc-message-author')[0].tagName),
     ['strong', 'a', 'strong', 'strong']);
-  assert.equal(descendants(card, 'ytlc-title-avatar')[0].textContent, '?');
 });
 
 test('broken cached images fall back and remote thumbnail URLs are not loaded', () => {
@@ -525,10 +532,9 @@ test('broken cached images fall back and remote thumbnail URLs are not loaded', 
     ],
   });
   const avatars = descendants(card, 'ytlc-avatar');
+  assert.equal(card.video.metadata_channel_thumbnail_path, 'thumbs/missing.jpg');
   assert.equal(avatars[0].children.length, 1);
-  assert.equal(avatars[1].children.length, 1);
   avatars[0].children[0].listeners.error();
-  avatars[1].children[0].listeners.error();
-  assert.deepEqual(avatars.map(avatar => avatar.textContent), ['U', 'B', 'R', 'R', 'W', 'P']);
+  assert.deepEqual(avatars.map(avatar => avatar.textContent), ['B', 'R', 'R', 'W', 'P']);
   assert.ok(avatars.every(avatar => avatar.children.length === 0));
 });

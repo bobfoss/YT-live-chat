@@ -599,24 +599,18 @@
   }
 
   function chatCard(item, host) {
-    const card = document.createElement('article');
-    card.className = 'card ytlc-search-card';
+    const card = host.ui.createSearchVideoCard({
+      video_id: item.video_id,
+      metadata_title: item.title || item.video_id,
+      metadata_channel: item.channelName,
+      metadata_channel_thumbnail_path: item.channelThumbnailPath,
+    }, {
+      resultKind: 'Live chat',
+      thumbnailPlaceholder: true,
+      content: chatContent(item, host),
+    });
+    card.classList.add('ytlc-search-card');
     card.dataset.chatVideoId = item.video_id;
-    const body = document.createElement('div');
-    body.className = 'body';
-    const kind = document.createElement('div');
-    kind.className = 'result-kind';
-    kind.textContent = 'Live chat';
-    const title = document.createElement('a');
-    title.className = 'video-title creator-chip';
-    title.href = host.ui.localVideoHref(item.video_id);
-    const titleText = document.createElement('span');
-    titleText.className = 'creator-name';
-    titleText.textContent = item.title || item.video_id;
-    title.append(profileThumbnail(item.channelThumbnailPath, item.channelName, 'ytlc-title-avatar'), titleText);
-    body.append(kind, title);
-    chatContent(item, host, body);
-    card.append(body);
     return card;
   }
 
