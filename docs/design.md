@@ -140,15 +140,19 @@ queries use the host's `youtube_account_identity_v1` service; the plugin
 receives only the cookie account's channel ID and observation timestamp, never
 cookies. Ownership is evaluated dynamically against stored author channel IDs;
 there is no capture-time ownership flag or migration. Match-cache keys include
-the selected author groups and verified account ID. Presence facets still mean
-captured chat regardless of author choices.
+the selected author groups and verified account ID. In Search, choosing only
+the positive live chats presence branch also requires an eligible message from
+at least one selected author group, even if the video matches native fields or
+the query is blank. Chat-text matching still uses the selected author groups.
+The main captured-chat count and absence facet remain independent of authors.
 
 The sidebar count read finds distinct videos in the captured-chat matches for
 the current text (all current captures for blank text), before author selections
 or pagination. A video counts in both buckets if it has a matching message from
-each. The collection counts those sets directly; Search intersects them with
-the native video facet population. Both load separately from results, so failed
-account verification leaves the counts unavailable without changing results.
+each. The collection counts those sets directly; Search counts author presence
+in the native video facet population without requiring the message itself to
+match the query text. Both load separately from results, so failed account
+verification leaves these counts unavailable without changing results.
 
 YTLC advertises the `channel_live_chat_history` capability and contributes a
 browser `channelVideoTabs` entry. Its count and page requests query only the

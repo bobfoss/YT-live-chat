@@ -30,8 +30,8 @@ class SearchTests(unittest.TestCase):
         self.capture("abcdefghijk", "good morning", "2026-01-01")
         self.capture("lmnopqrstuv", "morning sunshine", "2026-02-01")
 
-    def capture(self, video_id, message, day, *, dates=True):
-        text = CHAT_JSONL.replace("good morning", message)
+    def capture(self, video_id, message, day, *, dates=True, chat_jsonl=CHAT_JSONL):
+        text = chat_jsonl.replace("good morning", message)
         path = self.root / "chat.jsonl"
         path.write_text(text, encoding="utf-8")
         return store_replay_capture(
@@ -192,6 +192,23 @@ class SearchTests(unittest.TestCase):
         self.collection()
         self.collection(own=0, others=0)
         identity.assert_not_called()
+
+    def test_explicit_video_filter_requires_messages_in_the_selected_author_bucket(self):
+        other = "zyxwvutsrqp"
+        self.capture(other, "only others", "2026-03-01", chat_jsonl=CHAT_JSONL.replace("UCauthor1", "UCauthor2"))
+        videos = frozenset({"abcdefghijk", "lmnopqrstuv", other})
+        identity = self.plugin._account_identity = Mock(return_value={"channel_id": "UCauthor1"})
+        for enabled, expected in ((True, videos), (False, frozenset())):
+            self.assertEqual(self.plugin.restrict_video_filter(videos, filters={"own": enabled, "others": enabled}), expected)
+        identity.assert_not_called()
+        self.assertEqual(self.plugin.restrict_video_filter(videos, filters={"own": True, "others": False}), videos - {other})
+        self.assertEqual(self.plugin.restrict_video_filter(videos, filters={"own": False, "others": True}), videos)
+        self.assertEqual(self.plugin.filter_videos("")["video_ids"], videos)
+        identity.side_effect = RuntimeError("offline")
+        with self.assertRaisesRegex(RuntimeError, "Own-only"):
+            self.plugin.restrict_video_filter(videos, filters={"own": True, "others": False})
+        identity.side_effect = None
+        self.assertEqual(self.plugin.restrict_video_filter(videos, filters={"own": True, "others": False}), videos - {other})
 
     def test_author_cache_tracks_identity_and_current_capture_and_fails_closed(self):
         self.plugin._account_identity = Mock(return_value={"channel_id": "UCauthor1"})

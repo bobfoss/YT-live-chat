@@ -449,6 +449,13 @@ class YTLiveChatPlugin:
             return {**search.filter_videos(self._database_path, ""), "search_error": str(exc)}
         return search.filter_videos(self._database_path, query, authors)
 
+    def restrict_video_filter(
+        self, video_ids: frozenset[str], *, filters: dict[str, bool],
+    ) -> frozenset[str]:
+        if self._database_path is None or not video_ids:
+            return frozenset()
+        return search.restrict_video_filter(self._database_path, video_ids, self._authors(filters))
+
     def search_result_descriptors(self, query: str, *, filters: dict[str, bool] | None = None) -> list[dict[str, Any]]:
         if self._database_path is None:
             return []

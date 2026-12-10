@@ -186,6 +186,17 @@ def author_video_memberships(db_path: Path | str, query: str, channel_id: str) -
     }
 
 
+def restrict_video_filter(
+    db_path: Path | str, video_ids: frozenset[str], authors: tuple[bool, bool, str],
+) -> frozenset[str]:
+    if all(authors[:2]):
+        return video_ids
+    if not any(authors[:2]):
+        return frozenset()
+    rows = _current_captures(db_path, video_ids)
+    return frozenset(row["video_id"] for row in _matched_rows(db_path, rows, "", authors))
+
+
 def descriptors(
     db_path: Path | str, query: str,
     library_videos: Callable[[Iterable[str]], Iterable[dict[str, Any]]],
