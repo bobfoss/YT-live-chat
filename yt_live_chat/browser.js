@@ -159,11 +159,10 @@
     }
     const text = document.createElement('span');
     text.className = 'ytlc-message-text';
-    if (
-      highlight
-      && typeof host.ui?.searchHighlight?.snippetHtml === 'function'
-    ) {
-      text.innerHTML = host.ui.searchHighlight.snippetHtml(String(message.snippet || ''));
+    if (highlight && typeof host.ui?.searchHighlight?.hitHtml === 'function') {
+      text.innerHTML = host.ui.searchHighlight.hitHtml(message);
+    } else if (highlight && typeof host.ui?.searchHighlight?.snippetHtml === 'function') {
+      text.innerHTML = host.ui.searchHighlight.snippetHtml(message.snippet);
     } else {
       text.textContent = String(message.messageText || '');
     }
@@ -246,7 +245,7 @@
       const renderRows = (items, authors, captureId) => items.map(message => {
         const key = message.messageId || `${captureId}:${message.sequence}`;
         const line = !searchQuery && panel.matchLines?.get(key);
-        const row = messageRow(videoId, line ? {...message, snippet: line.snippet} : message, authors, host, Boolean(searchQuery || line));
+        const row = messageRow(videoId, line ? {...message, ...line} : message, authors, host, Boolean(searchQuery || line));
         row.dataset.messageTarget = key;
         return row;
       });

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from .database import _fts_query, connect
-from .message_display import message_display_fields, render_message_snippet
+from .message_display import message_display_fields, message_hit_fields
 
 
 ALL_AUTHORS = (True, True, "")
@@ -237,7 +237,8 @@ def channel_search_lines(db_path: Path, video_ids: list[str], query: str, author
         result: dict[str, list[dict]] = {}
         for row in conn.execute(f"""
             SELECT t.video_id, a.capture_id, a.sequence, a.message_id, a.video_offset_ms,
-                   a.author_name, highlight(chat_message_search_fts,1,'<mark>','</mark>') AS snippet
+                   a.author_name,
+                   highlight(chat_message_search_fts,1,char(0xfdd0),char(0xfdd1)) AS snippet
             FROM chat_message_search_fts JOIN chat_actions a ON a.rowid=chat_message_search_fts.rowid
             JOIN chat_targets t ON t.latest_capture_id=a.capture_id
             WHERE chat_message_search_fts MATCH ? AND a.is_message=1 AND t.replay_status='captured'
@@ -247,7 +248,7 @@ def channel_search_lines(db_path: Path, video_ids: list[str], query: str, author
             result.setdefault(row["video_id"], []).append({
                 "target": row["message_id"] or f'{row["capture_id"]}:{row["sequence"]}',
                 "offsetMs": row["video_offset_ms"], "label": row["author_name"],
-                "snippet": render_message_snippet(row["snippet"]),
+                **message_hit_fields(row["snippet"]),
             })
         return result
     finally:
@@ -295,7 +296,7 @@ def hydrate(
                 source = "chat_message_search_fts JOIN chat_actions a ON a.rowid=chat_message_search_fts.rowid"
                 condition += " AND chat_message_search_fts MATCH ?"
                 params += (f'capture_id : "{row["capture_id"]}" AND message_text : ({match_query})',)
-                snippet = "snippet(chat_message_search_fts,1,'<mark>','</mark>','…',36)"
+                snippet = "snippet(chat_message_search_fts,1,char(0xfdd0),char(0xfdd1),'…',36)"
             condition += f" AND {author_sql}"
             params += author_params
             messages = [dict(message) for message in conn.execute(f"""
@@ -305,7 +306,7 @@ def hydrate(
                 FROM {source} WHERE {condition} ORDER BY a.sequence LIMIT 3
             """, params)]
             for message in messages:
-                message.update(message_display_fields(message["messageText"], message["snippet"]))
+                message.update(message_display_fields(message["messageText"], message["snippet"], structured=bool(match_query)))
             if (match_query or not all(authors[:2])) and not messages:
                 continue
             results[key] = {**dict(row), "id": key, "messages": messages, "query": query.strip()}

@@ -7,43 +7,49 @@ from typing import Any
 
 from emoji import EmojiMatch, analyze, emojize
 
-
-_MARK = re.compile(r"</?mark>")
-_SHORTCODE_WITH_MARKS = re.compile(r":(?:[^\s:<>]|</?mark>)+:")
+FTS_MARK_START = "\ufdd0"
+FTS_MARK_END = "\ufdd1"
 
 
 def render_message_text(text: str) -> str:
     return emojize(text, language="alias") if ":" in text else text
 
 
-def render_message_snippet(snippet: str) -> str:
+def render_message_snippet(snippet: str, start_mark: str = "<mark>", end_mark: str = "</mark>") -> str:
     """Move FTS marks from individual shortcode words onto the rendered emoji."""
+    marks_pattern = f"{re.escape(start_mark)}|{re.escape(end_mark)}"
+    mark = re.compile(marks_pattern)
+    shortcode_pattern = re.compile(rf":(?:{marks_pattern}|[^\s:<>])+:")
+
     def render_highlighted_shortcode(match: re.Match[str]) -> str:
         fragment = match.group()
-        marks = _MARK.findall(fragment)
+        marks = mark.findall(fragment)
         if not marks:
             return fragment
-        shortcode = _MARK.sub("", fragment)
+        shortcode = mark.sub("", fragment)
         symbol = render_message_text(shortcode)
         if symbol == shortcode:
             return fragment
         # Preserve highlight spans that cross either end of the shortcode.
-        start = "" if marks[0] == "</mark>" else "<mark>"
-        end = "" if marks[-1] == "<mark>" else "</mark>"
+        start = "" if marks[0] == end_mark else start_mark
+        end = "" if marks[-1] == start_mark else end_mark
         return f"{start}{symbol}{end}"
 
-    if ":" in snippet and "<mark>" in snippet:
-        snippet = _SHORTCODE_WITH_MARKS.sub(render_highlighted_shortcode, snippet)
+    if ":" in snippet and start_mark in snippet:
+        snippet = shortcode_pattern.sub(render_highlighted_shortcode, snippet)
     return render_message_text(snippet)
 
 
-def message_display_fields(text: str, snippet: str | None = None) -> dict[str, Any]:
+def message_display_fields(text: str, snippet: str | None = None, *, structured: bool = False) -> dict[str, Any]:
     """Return rendered text and the package's names for its visible emoji."""
     fields = {"messageText": render_message_text(text)}
     if snippet is not None:
-        fields["snippet"] = render_message_snippet(snippet)
+        if structured:
+            fields.update(message_hit_fields(snippet))
+        else:
+            fields["snippet"] = render_message_snippet(snippet)
     names: dict[str, str] = {}
-    for rendered in dict.fromkeys(fields.values()):
+    for rendered in dict.fromkeys([fields["messageText"], fields.get("snippet", "")]):
         if rendered.isascii():
             continue
         for _, match in analyze(rendered):
@@ -51,3 +57,9 @@ def message_display_fields(text: str, snippet: str | None = None) -> dict[str, A
                 name = code.strip(":").replace("_", " ")
                 names[match.emoji] = name[:1].upper() + name[1:]
     return {**fields, "emojiNames": names} if names else fields
+
+
+def message_hit_fields(snippet: str) -> dict[str, str]:
+    marked = render_message_snippet(snippet, FTS_MARK_START, FTS_MARK_END)
+    return {"field": "message", "markedText": marked,
+            "snippet": marked.replace(FTS_MARK_START, "<mark>").replace(FTS_MARK_END, "</mark>")}

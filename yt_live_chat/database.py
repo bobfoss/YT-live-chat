@@ -788,7 +788,7 @@ def search_video_messages(
                 "messageId": str(row["message_id"]),
                 "authorChannelId": str(row["author_channel_id"]),
                 "authorName": str(row["author_name"]),
-                **message_display_fields(row["message_text"], row["snippet"]),
+                **message_display_fields(row["message_text"], row["snippet"], structured=True),
             }
             for row in conn.execute(
                 """
@@ -798,8 +798,8 @@ def search_video_messages(
                        snippet(
                          chat_message_search_fts,
                          1,
-                         '<mark>',
-                         '</mark>',
+                         char(0xfdd0),
+                         char(0xfdd1),
                          '…',
                          36
                        ) AS snippet
