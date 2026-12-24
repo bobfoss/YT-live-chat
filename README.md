@@ -75,6 +75,9 @@ message matches and excerpts, both on the collection and in global search.
 With a host supporting `search_exclusions_v1`, `morning -rain` excludes chats
 where a selected author matches `rain` in any message. Author counts apply
 the same rule within each group.
+With `search_phrases_v1`, `festival "live stream"` requires both parts in
+one message. `festival -"live stream"` excludes any chat with that phrase in
+a message from a selected author.
 Both start checked (all authors); neither checked returns no chat cards. A chat
 can qualify for both groups. “Own” means the active channel authenticated by
 YTL's configured YouTube cookie, resolved by the host from YouTube account

@@ -11,6 +11,11 @@ from typing import Any, Iterable
 from .jsonl import ParsedChatReplay
 from .message_display import message_display_fields
 
+try:
+    from yt_library.search_hits import fts_expression
+except ImportError:  # Standalone tools and older YTL installations.
+    fts_expression = None
+
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 SCHEMA_VERSION = 5
@@ -34,6 +39,11 @@ _CHANNEL_CHAT_PARTICIPATION_CTE = """
 
 
 def _fts_query(value: str) -> str:
+    if fts_expression is not None:
+        expression = fts_expression(value, SEARCH_TOKEN)
+        if not expression:
+            raise ValueError("Search query must contain at least one word or number")
+        return expression
     tokens = SEARCH_TOKEN.findall(value)
     if not tokens:
         raise ValueError("Search query must contain at least one word or number")

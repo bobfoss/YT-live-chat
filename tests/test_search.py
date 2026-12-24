@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from yt_live_chat.database import connect, initialize_database, record_replay_observation, store_replay_capture
+from yt_live_chat.database import connect, fts_expression, initialize_database, record_replay_observation, store_replay_capture
 from yt_live_chat.jsonl import parse_chat_jsonl
 from yt_live_chat.plugin import create_plugin
 from tests.fixtures import CHAT_JSONL
@@ -68,6 +68,20 @@ class SearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual(self.plugin.search_result_descriptors(query), [])
                 self.assertEqual(self.collection(q=query)["total"], 0)
+
+    @unittest.skipIf(fts_expression is None, "Requires YTL search_phrases_v1")
+    def test_phrase_order_and_highlights_across_collection_and_playable_search(self):
+        self.capture("12345678901", "live stream from the festival", "2026-03-01")
+        self.capture("12345678902", "festival live new stream", "2026-03-02")
+        query = 'fest "live stream"'
+        self.assertEqual(self.plugin.filter_videos(query)["search_match_ids"], {"12345678901"})
+        self.assertEqual(self.collection(q=query)["total"], 1)
+        self.assertEqual(self.collection(q='"stream live"')["total"], 0)
+        self.assertEqual(self.collection(q='"live str"')["total"], 0)
+        page = self.collection(q="fest", excluded_terms='"live stream"')
+        self.assertEqual([r["video_id"] for r in page["results"]], ["12345678902"])
+        lines = self.plugin.channel_search_lines(["12345678901"], query)["12345678901"]
+        self.assertIn("\ufdd0live stream\ufdd1", lines[0]["markedText"])
 
     def test_exclusions_apply_to_the_entire_chat_before_paging_and_counts(self):
         self.plugin._account_identity = Mock(return_value={"channel_id": "UCauthor1"})
