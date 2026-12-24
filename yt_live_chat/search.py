@@ -150,9 +150,14 @@ def _presence(video_ids: tuple[str, ...]) -> frozenset[str]:
 def _matched_rows(
     db_path: Path | str, rows: list[dict[str, Any]], query: str,
     authors: tuple[bool, bool, str] = ALL_AUTHORS, *, scoped: bool = False,
+    excluded_terms: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     if not rows or not any(authors[:2]):
         return []
+    if excluded_terms:
+        omitted = {row["capture_id"] for term in excluded_terms
+                   for row in _matched_rows(db_path, rows, term, authors, scoped=scoped)}
+        rows = [row for row in rows if row["capture_id"] not in omitted]
     if not query.strip() and all(authors[:2]):
         return rows
     try:
@@ -177,11 +182,13 @@ def filter_videos(
     }
 
 
-def author_video_memberships(db_path: Path | str, query: str, channel_id: str) -> dict[str, frozenset[str]]:
+def author_video_memberships(
+    db_path: Path | str, query: str, channel_id: str, *, excluded_terms: tuple[str, ...] = (),
+) -> dict[str, frozenset[str]]:
     """Find current captures with a matching message in each author bucket."""
     rows = _current_captures(db_path)
     return {
-        key: frozenset(row["video_id"] for row in _matched_rows(db_path, rows, query, authors))
+        key: frozenset(row["video_id"] for row in _matched_rows(db_path, rows, query, authors, excluded_terms=excluded_terms))
         for key, authors in (("own", (True, False, channel_id)), ("others", (False, True, channel_id)))
     }
 
@@ -202,11 +209,12 @@ def descriptors(
     library_videos: Callable[[Iterable[str]], Iterable[dict[str, Any]]],
     *, browse: bool = False, authors: tuple[bool, bool, str] = ALL_AUTHORS,
     video_ids: frozenset[str] | None = None,
+    excluded_terms: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     if not query.strip() and not browse:
         return []
     rows = _current_captures(db_path, video_ids)
-    rows = _matched_rows(db_path, rows, query, authors, scoped=video_ids is not None)
+    rows = _matched_rows(db_path, rows, query, authors, scoped=video_ids is not None, excluded_terms=excluded_terms)
     titles: dict[str, str] = {}
     for start in range(0, len(rows), 500):
         titles.update((video["video_id"], str(video.get("title") or ""))
@@ -319,6 +327,7 @@ def collection(
     db_path: Path | str, query: str, limit: int, offset: int, sort: str,
     library_videos: Callable[[Iterable[str]], Iterable[dict[str, Any]]],
     authors: tuple[bool, bool, str] = ALL_AUTHORS,
+    *, excluded_terms: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     if not 1 <= limit <= 500:
         raise ValueError("Chat limit must be between 1 and 500")
@@ -326,7 +335,7 @@ def collection(
         raise ValueError("Chat offset must be nonnegative")
     if sort not in {"newest", "oldest"}:
         raise ValueError("Unknown live chat order")
-    rows = descriptors(db_path, query, library_videos, browse=True, authors=authors)
+    rows = descriptors(db_path, query, library_videos, browse=True, authors=authors, excluded_terms=excluded_terms)
     rows.sort(key=lambda row: row["id"])
     rows.sort(key=lambda row: row[f'{sort}_at'] or "", reverse=sort == "newest")
     offset = min(offset, max(0, (len(rows) - 1) // limit) * limit)

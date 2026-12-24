@@ -102,6 +102,7 @@ class YTLiveChatPlugin:
         }
     )
     browser_collection = {"label": "Live chats"}
+    search_exclusion_paths = {"collection", "filter-counts"}
     search_filter_keys = frozenset({"own", "others"})
     capabilities = frozenset(
         {
@@ -485,14 +486,16 @@ class YTLiveChatPlugin:
     def channel_search_video_ids(self, query: str, *, video_ids: frozenset[str], filters: dict[str, bool] | None = None) -> set[str]:
         return search.channel_video_ids(self._database_path, query, self._authors(filters), video_ids)
 
-    def video_search_option_memberships(self, query: str) -> dict[str, frozenset[str]]:
+    def video_search_option_memberships(
+        self, query: str, *, excluded_terms: tuple[str, ...] = (),
+    ) -> dict[str, frozenset[str]]:
         if self._database_path is None:
             raise RuntimeError("YT Live Chat is not ready")
         try:
             channel_id = self._authors({"own": True, "others": False})[2]
         except RuntimeError:
             raise RuntimeError("Video counts need a verified YouTube account. Check the cookie and proxy, then retry.") from None
-        return search.author_video_memberships(self._database_path, query, channel_id)
+        return search.author_video_memberships(self._database_path, query, channel_id, excluded_terms=excluded_terms)
 
     def handle_api(
         self,
@@ -504,7 +507,9 @@ class YTLiveChatPlugin:
             return 200, self.status()
         if method == "GET" and path == "filter-counts":
             try:
-                memberships = self.video_search_option_memberships((query.get("q") or [""])[0])
+                memberships = self.video_search_option_memberships(
+                    (query.get("q") or [""])[0], excluded_terms=tuple(query.get("excluded_terms", ())),
+                )
             except RuntimeError as exc:
                 return 503, {"error": str(exc)}
             return 200, {"filterCounts": {key: len(ids) for key, ids in memberships.items()}}
@@ -560,7 +565,7 @@ class YTLiveChatPlugin:
                     int((query.get("limit") or ["100"])[0]),
                     int((query.get("offset") or ["0"])[0]),
                     (query.get("sort") or ["newest"])[0], self._library_videos,
-                    self._authors(filters),
+                    self._authors(filters), excluded_terms=tuple(query.get("excluded_terms", ())),
                 )
             except ValueError as exc:
                 return 400, {"error": str(exc)}

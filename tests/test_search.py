@@ -69,6 +69,16 @@ class SearchTests(unittest.TestCase):
                 self.assertEqual(self.plugin.search_result_descriptors(query), [])
                 self.assertEqual(self.collection(q=query)["total"], 0)
 
+    def test_exclusions_apply_to_the_entire_chat_before_paging_and_counts(self):
+        self.plugin._account_identity = Mock(return_value={"channel_id": "UCauthor1"})
+        for query in ("", "morn"):
+            page = self.collection(q=query, excluded_terms="sunshine", limit=1, offset=1)
+            self.assertEqual((page["total"], page["offset"]), (1, 0))
+            self.assertEqual(page["results"][0]["video_id"], "abcdefghijk")
+        counts = self.plugin.handle_api("GET", "filter-counts", {"q": ["morn"], "excluded_terms": ["sunshine"]})
+        self.assertEqual(counts, (200, {"filterCounts": {"own": 1, "others": 0}}))
+        self.assertEqual(self.collection(q="morn", excluded_terms="heart")["total"], 0)
+
     def test_detail_messages_ignore_collection_author_filters_and_identity(self):
         self.plugin._account_identity = Mock(side_effect=RuntimeError("offline"))
         for own, others in (("1", "0"), ("0", "1"), ("0", "0")):

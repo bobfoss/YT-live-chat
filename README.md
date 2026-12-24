@@ -72,6 +72,9 @@ no schema rebuild or library rescan is required.
 
 The **own** and **others** checkboxes under Live chats in the left sidebar filter
 message matches and excerpts, both on the collection and in global search.
+With a host supporting `search_exclusions_v1`, `morning -rain` excludes chats
+where a selected author matches `rain` in any message. Author counts apply
+the same rule within each group.
 Both start checked (all authors); neither checked returns no chat cards. A chat
 can qualify for both groups. “Own” means the active channel authenticated by
 YTL's configured YouTube cookie, resolved by the host from YouTube account
