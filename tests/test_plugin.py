@@ -30,6 +30,8 @@ class FakeContext:
 
 
 class FakePlanningContext:
+    broadcast_retry_window = timedelta(hours=72)
+
     def __init__(self, videos) -> None:
         self.videos = videos
 
@@ -88,7 +90,8 @@ class PluginTests(unittest.TestCase):
             self.assertEqual(
                 plugin.required_host_features,
                 {"library_video_lookup_v1", "youtube_ytdlp_v1", "browser_collections_v1", "unified_search_cards_v1",
-                 "plugin_search_filters_v1", "youtube_account_identity_v1", "partial_video_search_v1", "playable_search_matches_v1"},
+                 "plugin_search_filters_v1", "youtube_account_identity_v1", "partial_video_search_v1",
+                 "playable_search_matches_v1", "broadcast_retry_window_v1"},
             )
             self.assertEqual(
                 plugin.capabilities,
@@ -426,6 +429,23 @@ class ReplayRetryTests(unittest.TestCase):
                 self.assertEqual(self.plan(), [])
         self.observe(hours_ago=169)
         self.assertEqual(len(self.plan()), 1)
+
+    def test_update_and_scan_obey_the_host_window(self) -> None:
+        self.observe(hours_ago=7)
+        self.context.broadcast_retry_window = timedelta(hours=12)
+        cutoff = self.now - self.context.broadcast_retry_window
+
+        def candidates(*, since, through):
+            self.assertEqual((since, through), (cutoff, self.now))
+            return [self.video]
+
+        self.context.recently_ended_videos = candidates
+        for hook in ("recent_broadcast_retry", "video_scan"):
+            with self.subTest(hook=hook):
+                self.video["broadcast_ended_at"] = cutoff.isoformat()
+                self.assertEqual(len(self.plan(hook=hook)), 1)
+                self.video["broadcast_ended_at"] = (cutoff - timedelta(seconds=1)).isoformat()
+                self.assertEqual(self.plan(hook=hook), [])
 
     def test_early_window_expires_and_other_failures_keep_normal_backoff(self) -> None:
         self.observe()

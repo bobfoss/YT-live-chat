@@ -56,7 +56,6 @@ def _targeted_video_ids(params: dict[str, Any]) -> tuple[str, ...] | None:
     return tuple(dict.fromkeys(requested))
 
 
-RECENT_BROADCAST_WINDOW = timedelta(hours=72)
 RECENT_REPLAY_RETRY = timedelta(hours=6)
 
 
@@ -68,9 +67,9 @@ def _broadcast_timestamp(value: Any) -> datetime | None:
     return stamp if stamp.tzinfo is not None else None
 
 
-def _recent_broadcast_end(value: Any, now: datetime) -> bool:
+def _recent_broadcast_end(value: Any, now: datetime, window: timedelta) -> bool:
     ended_at = _broadcast_timestamp(value)
-    return ended_at is not None and timedelta(0) <= now - ended_at <= RECENT_BROADCAST_WINDOW
+    return ended_at is not None and timedelta(0) <= now - ended_at <= window
 
 
 def _unavailable_error(message: str) -> bool:
@@ -99,6 +98,7 @@ class YTLiveChatPlugin:
             "browser_collections_v1", "unified_search_cards_v1",
             "partial_video_search_v1", "playable_search_matches_v1",
             "plugin_search_filters_v1", "youtube_account_identity_v1",
+            "broadcast_retry_window_v1",
         }
     )
     browser_collection = {"label": "Live chats"}
@@ -195,10 +195,11 @@ class YTLiveChatPlugin:
             retry_days = 7
         now = datetime.now(timezone.utc)
         normal_retry = timedelta(days=retry_days)
+        retry_window = context.broadcast_retry_window
         recent_retry = params.get("hook") == "recent_broadcast_retry"
         explicit_retry = params.get("manual") is True and not params.get("hook")
         if recent_retry:
-            videos = tuple(context.recently_ended_videos(since=now - RECENT_BROADCAST_WINDOW, through=now))
+            videos = tuple(context.recently_ended_videos(since=now - retry_window, through=now))
             if not videos:
                 return []
             states = replay_states(self._database_path, (video["video_id"] for video in videos))
@@ -220,7 +221,7 @@ class YTLiveChatPlugin:
                 continue
             checked_at = _broadcast_timestamp(state.get("replay_checked_at"))
             recent_miss = replay_status == "not_available" and _recent_broadcast_end(
-                video.get("broadcast_ended_at"), now,
+                video.get("broadcast_ended_at"), now, retry_window,
             )
             if recent_retry and (not recent_miss or checked_at is None):
                 continue

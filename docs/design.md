@@ -71,19 +71,19 @@ The recorded-chat planner accepts only `video_type='livestream'` with
 `broadcast_status='ended'`. It subscribes to `video_scan`, and its Advanced
 bulk action plans eligible existing rows. Its internal states are `captured`,
 `not_available`, `unavailable`, and `failed`, each with an observation time.
-For `not_available` only, a known broadcast end within the last 72 hours
-shortens the usual `replay_retry_days` backoff (default seven days) to at most
-six hours. Each new observation restarts that interval; after the window,
+For `not_available` only, the host's `context.broadcast_retry_window` from
+`broadcast_retry_window_v1` defines how recently the stream must have ended
+to shorten the usual `replay_retry_days` backoff (default seven days) to at most
+six hours. Each new observation restarts that interval. After the window,
 the normal backoff applies. Missing, naive, invalid, or future end dates do
 not qualify. `failed` and `unavailable` retain the normal backoff.
 
 The host emits `recent_broadcast_retry` during manual and scheduled Update.
 The hook plans only due `not_available` observations within that recent
-window. Update dispatches them with its other work. A direct manual replay request
-bypasses negative-observation backoff, while
-all metadata-scan hooks (including manual scans) obey it. Captured targets
-are skipped in both cases. Planning itself does no acquisition or observation
-write: hooks and the bulk action only plan queue work.
+window. Update dispatches them with its other work. A direct manual replay
+request bypasses negative-observation backoff. All metadata-scan hooks
+(including manual scans) obey it. Both paths skip captured targets. Only
+the worker performs acquisition and records observations.
 Stable video task IDs let the host deduplicate queued/running work. The worker
 records the next observation so repeated automatic planning cannot hot-loop.
 No chat availability is inferred from broadcast state.

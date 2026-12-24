@@ -4,6 +4,7 @@
   "plugin_api_version": 2,
   "browser_api_version": 2,
   "required_host_features": [
+    "broadcast_retry_window_v1",
     "browser_collections_v1",
     "library_video_lookup_v1",
     "partial_video_search_v1",
