@@ -129,9 +129,9 @@ only when `video_type='livestream'` and `broadcast_status='ended'`.
 
 YouTube can publish recorded chat after the broadcast ends. An observed
 `not_available` result becomes eligible again after six hours during the first
-72 hours after a known end. YT Library checks for eligible retries about every
-five minutes and queues them without a metadata rescan or starting a stopped
-queue. A metadata scan can also plan the retry once it is due.
+72 hours after a known end. Each manual or scheduled YT Library **Update**
+queues due retries without a metadata rescan. A metadata scan can also
+plan the retry once it is due.
 Older broadcasts and other failures use `replay_retry_days` (default seven
 days) on ordinary planning passes; a shorter configured interval remains
 respected. **Download recorded live chats** explicitly

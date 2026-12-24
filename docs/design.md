@@ -77,9 +77,9 @@ six hours. Each new observation restarts that interval; after the window,
 the normal backoff applies. Missing, naive, invalid, or future end dates do
 not qualify. `failed` and `unavailable` retain the normal backoff.
 
-The host's `recent_broadcast_retry` hook periodically plans only due
-`not_available` observations within that recent window. It neither runs a
-metadata scan nor starts a stopped queue. A direct manual replay request
+The host emits `recent_broadcast_retry` during manual and scheduled Update.
+The hook plans only due `not_available` observations within that recent
+window. Update dispatches them with its other work. A direct manual replay request
 bypasses negative-observation backoff, while
 all metadata-scan hooks (including manual scans) obey it. Captured targets
 are skipped in both cases. Planning itself does no acquisition or observation
