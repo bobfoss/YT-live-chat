@@ -670,7 +670,7 @@
         { key: 'others', label: 'others', hashParam: 'live-chat-others', disabledPreferenceKey: 'plugins.live_chat.filters.hide_others' },
       ],
       searchField: {
-        key: 'live_chat', label: 'Live chats', defaultEnabled: true, homeDefaultEnabled: false,
+        key: 'live_chat', label: 'Live chats', defaultEnabled: false,
         appliesToKinds: ['videos'],
       },
       videoFacet: {

@@ -436,11 +436,11 @@ test('collection fetch preserves blank query and delegates shared sort and page'
   assert.deepEqual(Array.from(plugin.search.filters, option => option.key), ['own', 'others']);
 });
 
-test('live chat text search defaults off only at home and keeps independent video facets', () => {
+test('live chat text search defaults off in every scope and keeps independent video facets', () => {
   const { searchField, videoFacet } = registeredPlugin().search;
   assert.equal(searchField.key, 'live_chat');
-  assert.equal(searchField.homeDefaultEnabled, false);
-  assert.equal(searchField.defaultEnabled, true);
+  assert.equal(searchField.defaultEnabled, false);
+  assert.equal(searchField.homeDefaultEnabled, undefined);
   assert.deepEqual([...searchField.appliesToKinds], ['videos']);
   assert.equal(videoFacet.presentHashParam, 'with-live-chats');
   assert.equal(videoFacet.absentHashParam, 'without-live-chats');
